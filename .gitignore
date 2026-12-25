@@ -1,0 +1,7 @@
+data/download/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+paper/*.aux
+paper/*.log

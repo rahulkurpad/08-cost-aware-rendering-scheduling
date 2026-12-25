@@ -1,0 +1,16 @@
+schema,device_type,devices,device_entries
+v1,CPU,single,6160
+v1,CUDA,single,3382
+v1,OPENCL,multi,151
+v1,OPENCL,single,1350
+v3,CPU,single,126182
+v3,CUDA,single,82039
+v3,OPENCL,single,10484
+v3,OPTIX,single,33329
+v4,CPU,single,536431
+v4,CUDA,single,8639
+v4,HIP,single,63868
+v4,METAL,single,33918
+v4,ONEAPI,multi,3
+v4,ONEAPI,single,10099
+v4,OPTIX,single,408833

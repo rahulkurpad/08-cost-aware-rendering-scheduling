@@ -1,0 +1,1 @@
+Reservation-Based Deadline and Cost Dispatch for Render Farms: A Factorial Study and a Held-Out Evaluation on Public Blender Benchmark Times

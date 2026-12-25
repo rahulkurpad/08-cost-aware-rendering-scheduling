@@ -1,0 +1,567 @@
+\documentclass[journal]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[export]{adjustbox}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\input{generated/macros.tex}
+\graphicspath{{../results/figures/}}
+
+\begin{document}
+
+\title{Reservation-Based Deadline and Cost Dispatch for Render Farms: A Factorial Study and a Held-Out Evaluation on Public Blender Benchmark Times}
+
+\author{Rahul~Kurpad%
+\thanks{Rahul Kurpad is an independent researcher. Contact: rahul.kurpad@gmail.com. ORCID: 0009-0007-1478-9881. Code, derived data and raw results accompany this manuscript.}}
+
+\markboth{}{Kurpad: Reservation-Based Deadline and Cost Dispatch for Render Farms}
+
+\maketitle
+
+\begin{abstract}
+A render farm decides which job runs next and on which machine, while machines differ in speed and price, fail, and share a limited pool of licenses. I simulate that decision on a 12-machine fleet whose speeds come from the public CC0 Blender Open Data benchmark; arrivals, deadlines, prices, failures and licenses are synthetic. A factorial of four queue orders and three machine rules shows that the order sets deadlines and the machine rule sets cost, and that a rule which waits for a cheaper machine loses deadlines because each job decides to wait without seeing the other jobs that decided the same. From that interaction I build RDB, a dispatcher that keeps a short plan of reservations on busy machines and prices each placement as its billed cost plus a multiplier, steered by spending, times its estimated miss probability. Tuned on 40 seeds and frozen, then run on \NSEEDS{} fresh seeds, RDB has the lowest cost per job of all 13 policies (\RDEADLINEcostperjob{}\% against earliest-deadline with the fastest machine, \REDFCOSTcostperjob{}\% against the best cost-aware rule) and the highest deadline success (\ARDBdeadlineok{} against \ADEADLINEdeadlineok{} and \AEDFCOSTdeadlineok{}). It pays with tails: its 99th-percentile wait is \ARDBpnineninewait{} minutes against \ADEADLINEpnineninewait{} for earliest-deadline. The saving shrinks with longer billing windows and is gone when an always-on fleet is billed in full, and the spending target does not bind. Fifty-four measured Blender renders on one laptop show fixed per-render overheads and scene-dependent speed ratios that the simulator's timing model leaves out.
+\end{abstract}
+
+\begin{IEEEkeywords}
+render farm, job scheduling, deadline-aware scheduling, cloud cost, reservations, fairness, license limits, simulation, reproducibility
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{R}{endering} an animation or a batch of stills splits into many independent jobs, and a shared farm of mixed CPU and GPU machines has to order them. Four things pull in different directions. Operators want a low bill. Artists want their frames before a delivery date. A team that submits a thousand frames should not leave everyone else waiting. And a commercial renderer or plug-in may allow only a fixed number of concurrent license seats, so some jobs cannot start even when a machine is idle.
+
+Scheduling theory covers most of these pieces separately (Section~\ref{sec:related}). What a render-farm operator needs is to know which decision matters for which goal: the order of the queue, the choice of machine, or both together. The two decisions are usually bundled into one named policy, which hides their separate effects. This study separates them. I built a discrete-event simulator and crossed four queue orders with three machine rules. Runtimes come from the Blender Open Data benchmark, released under CC0 \cite{blenderopendata,ccz}; everything else (arrivals, sizes, deadlines, prices, failures, licenses) is synthetic and stated plainly. The goal is to see which effects survive a wide range of made-up settings, not to predict a real farm.
+
+The factorial points at a specific weakness. A rule that waits for a cheaper busy machine decides for one job at a time, so several jobs can each decide to wait for the same machine, and the delay each one expects is wrong. That shows up as an interaction: the cost-aware rule loses the most wait under earliest-deadline order, and its deadline loss grows with fleet size. I therefore designed a dispatcher, RDB (reservation-based deadline and budget dispatch), that plans a few placements ahead with reservations, prices a deadline miss instead of testing slack against a margin, and steers that price from spending. I tuned it on separate seeds, froze it, and compared it with all twelve grid policies on seeds that no design or tuning step had used.
+
+RDB combines known pieces: reservations as in backfilling schedulers \cite{mualem2001,feitelson2004}, earliest-deadline order, and a Lagrangian-style price on deadline misses. My search (Crossref and a few web searches, not a systematic review) found no render-farm dispatcher that combines them in this way, which may reflect the search.
+
+To check the simulator's timing model against real rendering, I also rendered two public benchmark scenes 54 times on one laptop with a pinned Blender build (Section~\ref{sec:renders}). That is a small check of assumptions, not a farm trace.
+
+The contributions are:
+\begin{enumerate}
+\item RDB, specified fully in Section~\ref{sec:rdb}, with a tuning split, a held-out evaluation against every baseline, seven ablations, three billing models, a 26-scenario robustness check and fleets of up to 48 machines (Section~\ref{sec:rdbres}).
+\item A $4\times3$ factorial of queue order and machine rule, with paired effects, interactions and main effects, which motivates the design (Section~\ref{sec:factorial}).
+\item Measured renders that test three assumptions of the timing model: proportional scaling with job size, one speed ratio per machine across scenes, and no interference between workers (Section~\ref{sec:renders}).
+\item A billing analysis that bills idle time over a fixed window common to all schedulers, which corrects a makespan artifact in the usual drain-based accounting (Section~\ref{sec:billing}).
+\item Realized utilization, reported next to the nominal offered load (Section~\ref{sec:util}).
+\item An analytic check of the simulator against Pollaczek--Khinchine and Cobham formulas on a homogeneous fleet (Section~\ref{sec:valid}).
+\item A fairness measure tied to the fair-share policy's own target, in place of an equality index (Section~\ref{sec:fair}), and a larger-fleet sensitivity run (Section~\ref{sec:scale}).
+\item An open pipeline from the public snapshot to the PDF, with a data card, tests and an account of what the study does not show.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+\textbf{Scheduling for response time.} Shortest-job-first minimizes mean waiting time on a single server when sizes are known, and Cobham gives the mean wait of non-preemptive priority classes \cite{cobham1954}. Schroeder and Harchol-Balter argue that size-based scheduling helps web servers under overload without hurting large requests much \cite{schroeder2006}, and Bansal and Harchol-Balter analyze the unfairness of shortest-remaining-processing-time scheduling \cite{bansal2001}. My SJF tail results (Section~\ref{sec:tails}) are a point of comparison, not a test of those claims, because my setting adds failures, licenses and unequal servers.
+
+\textbf{Fair sharing.} Kay and Lauder introduced fair-share scheduling \cite{kay1988}; Maui is a production batch scheduler with fair-share and backfill \cite{jackson2001}. Delay scheduling and Quincy add fairness with data-locality constraints \cite{zaharia2010,isard2009}, and dominant resource fairness handles several resource types \cite{ghodsi2011}. Wierman surveys fairness measures for single-server queues and shows that the right measure depends on what the policy promises \cite{wierman2011}. That is the reason I do not judge fair share by an equality index (Section~\ref{sec:fair}). Jain's index \cite{jain1984} stays in the raw data for reference.
+
+\textbf{Cost and deadlines.} Mao and Humphrey, Malawski et al.\ and Rodriguez and Buyya study provisioning that minimizes cost while meeting deadlines for cloud workflows \cite{mao2011,malawski2015,rodriguez2014}. They choose how many machines to rent. My fleet has a fixed size, so the cost lever is the choice of machine and the decision to wait for a cheaper one.
+
+\textbf{Render farms.} Flamenco is an open-source render farm manager for Blender \cite{stuvel2023}, Render Verse describes a hybrid cluster and cloud farm \cite{cho2014}, a conference paper proposes a deadline-sensitive cloud scheduling method for scene rendering \cite{cai2023}, and a talk reports mining render-farm data for management \cite{woodgaines2015}. I know these four from their bibliographic records and did not read them in full, so I make no claim about how their methods compare with mine.
+
+\textbf{License-aware scheduling.} Batch schedulers commonly treat software licenses as countable shared resources and keep a job pending until one is free; Slurm documents this behavior \cite{slurmlicenses,yoo2003}. I did not find a peer-reviewed study of license-aware policies for rendering. My license pool is a simple model of that behavior, not taken from a measured farm.
+
+\textbf{Parallel-job scheduling and estimates.} Feitelson et al.\ survey the field and discuss bounded slowdown \cite{feitelson1997,feitelson2004}. User runtime estimates are often poor, and system-generated predictions can do better \cite{mualem2001,tsafrir2007}. I model estimate error as a log-normal factor and sweep it.
+
+\textbf{Workloads, failures and queueing approximations.} Reiss et al.\ and Tirmazi et al.\ analyze Google cluster traces \cite{reiss2012,tirmazi2020}, Verma et al.\ describe Borg \cite{verma2015}, and Schroeder and Gibson study failures in HPC systems \cite{schroeder2010}. I used none of their data; real traces are the obvious next step. For the analytic check I use the Pollaczek--Khinchine formula \cite{harchol2013} and a standard approximation for multi-server queues \cite{whitt1993}.
+
+\section{Workload Data and Model}
+\subsection{Public benchmark data}
+\label{sec:data}
+Blender Open Data publishes benchmark submissions from volunteers. The snapshot I used is dated 2026-12-23, released under CC0 \cite{blenderopendata}. It holds \textbf{442{,}137} records. Schemas v1 and v3 (Blender 2.7x to 2.93) render each scene to completion, so the reported seconds are job runtimes. Schema v4 renders for a fixed 30 seconds and reports samples per minute, so I do not use its seconds as runtimes. I keep submissions with one compute device (any number of CPU entries for a CPU run), seven scenes with at least 500 records, and hosts with at least four scenes in the same submission. That leaves \textbf{37{,}208} host profiles: 18{,}270 CPU, 12{,}469 CUDA, 4{,}660 OptiX and 1{,}809 OpenCL.
+
+For each scene $s$ I take the median render time $T_s$ over all records as the \emph{reference time} (130.6\,s for \texttt{bmw27} to 1{,}064\,s for \texttt{barbershop\_interior}). For each host $h$ I compute the relative time $r_h$, the median over its scenes of $t_{hs}/T_s$, and the spread $\sigma_h$ of the log residuals. A host with $r_h=0.5$ renders any scene in half the reference time, and $\sigma_h$ gives the run-to-run noise. The median $r_h$ is 1.46 for CPU, 0.72 for CUDA, 0.86 for OpenCL and 0.24 for OptiX, and the median $\sigma_h$ over all hosts is 0.21. These relative speeds mix hardware generations and Blender versions, because submitters differ (Section~\ref{sec:limits}).
+
+As a check on the class ratios I computed median samples per minute from the 354{,}289 v4 records for three newer scenes. GPU over CPU is 16.9 for \texttt{classroom}, 13.5 for \texttt{junkshop} and 15.1 for \texttt{monster}. The v1/v3 ratio of CPU time to OptiX time is only about 6, so the GPU advantage in my fleet is probably conservative for current hardware.
+
+\textbf{Excluded device backends.} Schemas v1 and v3 contain only CPU, CUDA, OpenCL and OptiX entries. HIP, Metal and oneAPI devices appear only in schema v4 (63{,}868, 33{,}918 and 10{,}102 scene entries), so AMD HIP, Apple Metal and Intel oneAPI hardware is not in the fleet. Multi-GPU submissions are also excluded (\texttt{data/derived/device\_backend\_counts.csv}).
+
+\subsection{Fleet}
+Each seed draws 12 workers: 6 CPU, 3 CUDA, 2 OptiX and 1 OpenCL, each a random host profile from the 10th to 90th percentile of $r_h$ within its class. Worker $w$ runs a job of reference work $W$ in $W\, r_w\, e^{\epsilon}$ seconds, with $\epsilon\sim\mathcal N(0,\sigma_w^2)$ drawn once per job and worker, $\sigma_w$ clipped to $[0.05,0.5]$. Schedulers know $r_w$ but not $\epsilon$. The larger-fleet runs (Section~\ref{sec:scale}) multiply every class count, the job count and the license seats by the same factor.
+
+\subsection{Jobs, users and deadlines}
+A job is one render task of $W=m\,T_s$ seconds of reference work, where $m$ is a log-normal size multiplier with median 2 and log standard deviation 0.9, clipped to $[0.25, 30]$. Jobs arrive in batches (one user, one scene, geometric size with mean 6, at most 40) as a Poisson process whose rate is set per seed so that the \emph{nominal} offered load is $\rho=0.85$ of the fleet's reference-speed capacity $\sum_w 1/r_w$. Realized utilization differs from this nominal figure (Section~\ref{sec:util}). Five users submit 45, 25, 15, 10 and 5\% of the batches; user 0 also has larger jobs (log median shifted by 0.4). Each seed has 1200 jobs, and the run continues until all finish.
+
+The baseline deadline of a job is $a + 600 + f\,W$ seconds, where $a$ is arrival and $f$ is log-uniform in $[1,6]$ per batch times a small per-job factor. Slack grows with the job's own size, which favors rules that start small jobs first. The \emph{size-independent} variant replaces $W$ in the slack term by $e^{\mu}T_s$, the size of the median job of the scene. Both variants draw the same random numbers.
+
+\textbf{Calibration.} The workload was calibrated on a pilot with seeds 9000 to 9005, which are not evaluation seeds (\texttt{scripts/pilot.py}), to choose the load, the range of $f$ and the base slack so that FIFO's deadline success was neither near 0 nor near 1, and to redesign COST: my first version deferred whenever the job had slack, ignored the queue ahead of the job, and dropped deadline success to 0.36, so I added the delay estimate described below. FIFO's operating point is therefore tuned by me, and absolute deadline-success levels (about 0.5 for FIFO) are a product of that choice, not a finding. The original pilot output was not saved; \texttt{results/pilot/pilot\_log.txt} is a re-run of the final code on the same seeds. The COST parameters $(\tau,\theta)=(1.25,1)$ were set by hand and are not the result of a search.
+
+\subsection{Failures, licenses and prices}
+Each worker fails after an exponential up time with mean 12 hours (my choice) and is repaired after a log-normal time with median 15 minutes. A failure kills the running job; the job loses its progress, its elapsed cost is counted as waste, and it re-enters the queue with its original arrival time. Runtime noise $\epsilon$ is drawn once per job and worker, so a retry on the same worker repeats its duration, which understates run-to-run variation.
+
+A batch needs a license seat with probability 0.25 (synthetic). A seat is held for the whole attempt, failed attempts included. Four seats are available at baseline. Blender needs no license, so this models a commercial plug-in or renderer with floating licenses.
+
+Workers are billed per busy second at a normalized hourly price: CPU 1.0, OpenCL 2.0, CUDA 2.5, OptiX 3.0. These ratios are my assumption, not any provider's price list. OptiX is both fast and not much more expensive per hour, so the cheapest worker per job is usually an OptiX one, then CPU, then OpenCL and CUDA. The main results bill busy time only; Section~\ref{sec:billing} varies this.
+
+\section{Schedulers}
+All schedulers are non-preemptive and run whenever a job arrives or a worker finishes, fails or recovers. They skip jobs that need a seat when none is free and continue down the queue. They see the estimated work $\hat W = W e^{\eta}$ with $\eta\sim\mathcal N(0,0.25^2)$ at baseline. A scheduler is a pair of a queue order and a machine rule.
+
+\textbf{Queue orders.} \emph{FIFO}: oldest arrival first. \emph{SJF}: smallest $\hat W$ first. \emph{EDF}: earliest deadline first, with jobs that cannot finish by their deadline even on the fastest up worker placed behind all others. \emph{FAIR}: serve the user with the least decayed usage (half-life 6 hours, equal weights), oldest job first within the user.
+
+\textbf{Machine rules.} \emph{Fastest}: the idle worker with the shortest estimated runtime. \emph{Cheapest}: the idle worker with the lowest estimated runtime times price; it never waits. \emph{Cost-aware}: take the cheapest idle worker that still meets the deadline. If a cheaper busy worker exists (cost lower by a factor $\tau=1.25$), estimate the delay as that worker's remaining time plus the number of jobs ahead divided by the number of such workers, times their runtime, and wait if the delay plus $(1+\theta)$ runtimes on that worker ($\theta=1$) still fits before the deadline. If no idle worker can meet the deadline but a busy one could, wait. If none can, take the cheapest idle worker.
+
+The names used in the figures and tables map to cells of the grid: FIFO is FIFO with fastest, SJF is SJF with fastest, DEADLINE is EDF with fastest, FAIR is FAIR with fastest, COST is FIFO with cost-aware, and COSTGREEDY is FIFO with cheapest. The factorial adds the six remaining cells. The ``jobs ahead'' count in the cost-aware rule is the job's position in the active queue order.
+
+\section{Metrics and Protocol}
+\label{sec:metrics}
+For job $j$ with arrival $a_j$, finish $f_j$ and last-attempt time $s_j$, \emph{wait} is $f_j-a_j-s_j$ (all time not spent in the final attempt, so it includes time lost to failures). \emph{Cost} is the sum over workers of busy seconds times price, failed attempts included. \emph{Deadline success} is the share of jobs with $f_j\le d_j$. \emph{Starved} is the share of jobs with wait over 2 hours; 1 and 4 hours are in the raw data.
+
+\textbf{Idle billing.} For the billing sensitivity I add a fraction $\alpha\in\{0.5,1\}$ of idle cost in one of two ways. \emph{Over the makespan}: $\alpha\sum_w p_w(M-b_w)$, with $p_w$ the price per second, $b_w$ the busy seconds and $M$ the finish time of the last job. \emph{Over the arrival window}: $\alpha\sum_w p_w(H-b_w^{H})$, with $H$ the last arrival time and $b_w^{H}$ the busy seconds before $H$. $H$ is the same for every scheduler on a seed, while $M$ depends on how the scheduler drains the last jobs. Down time counts as idle in both.
+
+\textbf{Utilization.} \emph{Realized utilization} is busy seconds divided by up seconds, over the arrival window $[0,H]$ and over the whole run. I also report service seconds of completed jobs divided by up seconds in the window, which is the load the fleet actually saw.
+
+\textbf{Fairness.} Fair share promises that a user who asks for less than an equal share is not delayed by heavy users. Equal weights give each of the five users a share of $1/5$. In each run I compute each user's demand share (reference work submitted over total) and call a user \emph{under-share} if the demand share is below $1/5$ and \emph{over-share} otherwise. The policy-aligned measures are the mean wait of jobs of under-share users, the mean wait of jobs of over-share users, and their ratio. If a group is empty in a run I use the overall mean wait for it. Jain's index over per-user bounded slowdown $(f_j-a_j)/\max(s_j,60\,\mathrm{s})$ \cite{jain1984} stays in the raw data. It rewards equal slowdown, which fair share does not target.
+
+\textbf{Protocol.} Every scheduler sees the same fleet, jobs, estimates, runtime noise and failure times for a given seed. The baseline uses seeds 0 to \NSEEDSm{}. Intervals are percentile bootstrap intervals over seeds with 5{,}000 resamples \cite{efron1979}; differences are computed per seed first. Sweeps change one parameter at a time and reuse the seeds. There are \NRUNS{} simulation runs. Larger-fleet runs use \FSseeds{} seeds.
+
+\textbf{Seed split.} Four disjoint seed sets are fixed in the code. Seeds 9000 to 9005 calibrated the workload in an earlier revision. Seeds 0 to \NSEEDSm{} are the characterization seeds of Sections~\ref{sec:valid} to~\ref{sec:scale}; I had seen their results when I designed RDB, so they are not a fair test of it. Seeds 5000 to 5039 are the only seeds used to tune RDB, and while writing it I probed only seeds 5000 to 5003. Seeds 10000 to 10099 (10000 to 10029 for larger fleets) are the held-out seeds: they were first run after RDB's parameters were frozen in \texttt{results/tuning/frozen.json}, and Section~\ref{sec:rdbres} reports them. RDB also appears in the sweeps on the characterization seeds, where it is labelled as such. The generator always draws the estimate error, so jobs are identical across estimate-error settings, and a test checks this.
+
+\section{Checking the Simulator Against Queueing Theory}
+\label{sec:valid}
+I set the simulator to a homogeneous fleet (all relative times 1, no runtime noise), no failures, no licenses, single-job batches and exact estimates, so that it is an M/G/$c$ queue with the empirical size distribution of the scene mix. For each of \SanSeeds{} seeds with 20{,}000 jobs I compute the mean queueing delay and compare it with the analytic value computed from that seed's realized arrival rate and sizes. FIFO on one server has the Pollaczek--Khinchine delay $\lambda E[S^2]/(2(1-\rho))$ \cite{harchol2013}. Non-preemptive SJF on one server with exact sizes has Cobham's delay for one priority class per size \cite{cobham1954}. For four servers no exact formula exists, so I use the Allen--Cunneen-type approximation $\frac{C(c,a)}{c\mu-\lambda}\cdot\frac{1+c_v^2}{2}$ \cite{whitt1993}.
+
+\begin{table}[t]
+\centering
+\caption{Simulated mean queueing delay against analytic values on a homogeneous failure-free fleet. Ratio is simulated over analytic, mean over seeds with a 95\% bootstrap interval. The M/G/4 row uses an approximation, not an exact formula.}
+\label{tab:sanity}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_sanity.tex}}
+\end{table}
+
+Table~\ref{tab:sanity} shows that the ratio for the exact cases (M/G/1 FIFO and SJF at $\rho=0.5$ and 0.8) is \SanFifoA{} and \SanFifoB{} for FIFO and \SanSjfA{} and \SanSjfB{} for SJF, and every interval contains 1. For four servers the approximation is above the simulation by 16\% at $\rho=0.5$ and 6\% at $\rho=0.8$, which is the size of error that approximations of this kind have for variable service times; I do not read it as a simulator error. The check covers the queue mechanics, the arrival process and the size distribution. It does not cover heterogeneity, failures, licenses or the cost rules, which have no closed form here; the unit tests cover hand-computed schedules for those.
+
+\section{Results}
+\subsection{Baseline}
+Tables~\ref{tab:base} and~\ref{tab:paired} and Fig.~\ref{fig:base} give the baseline at nominal load 0.85. Intervals on cost per job are wide because the fleet changes with the seed, so I compare with paired differences.
+
+\begin{table*}[t]
+\centering
+\caption{Baseline results, mean over \NSEEDS{} seeds with 95\% bootstrap intervals. Times in minutes; cost in normalized price units. Starved means wait over 2\,h.}
+\label{tab:base}
+\footnotesize
+\input{generated/table_baseline.tex}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_baseline.pdf}
+\caption{Baseline cost per job, mean wait, deadline success and share of jobs waiting over 2 hours. Points are means over seeds with 95\% bootstrap intervals.}
+\label{fig:base}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{Paired differences from FIFO at baseline, mean and 95\% interval over seeds. pp is percentage points.}
+\label{tab:paired}
+\footnotesize
+\input{generated/table_paired.tex}
+\end{table*}
+
+SJF and DEADLINE are best on mean wait and deadline success and cost the same as FIFO. Against FIFO, SJF improves deadline success by \SJFddeadline{} points (interval \SJFddeadlinelo{} to \SJFddeadlinehi{}) and DEADLINE by \DEADLINEddeadline{} points (\DEADLINEddeadlinelo{} to \DEADLINEddeadlinehi{}). Cost per job differs from FIFO's by under one percent for every scheduler except COST.
+
+\subsection{Order and machine rule: the factorial}
+\label{sec:factorial}
+Fig.~\ref{fig:factorial} shows all twelve cells and Table~\ref{tab:ruleeffect} gives the paired effect of the machine rule within each queue order. Three results stand out.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_factorial.pdf}
+\caption{Twelve cells of the order $\times$ machine-rule design at baseline: change in cost per job from FIFO with the fastest rule, mean wait, and deadline success. Cells are means over seeds.}
+\label{fig:factorial}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Effect of the machine rule within each queue order at baseline. Paired difference and 95\% interval over seeds. The cost-aware column compares with the fastest rule in the same order; the last column compares the cheapest rule with the fastest.}
+\label{tab:ruleeffect}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_ruleeffect.tex}}
+\end{table}
+
+\emph{Queue order moves waiting and deadlines; machine rule moves cost.} Averaged over the three machine rules, SJF changes mean wait by \FmainorderSJFwait{} minutes (\FmainorderSJFwaitlo{} to \FmainorderSJFwaithi{}) and deadline success by \FmainorderSJFdl{} points against FIFO; EDF by \FmainorderEDFwait{} minutes and \FmainorderEDFdl{} points; FAIR by \FmainorderFAIRwait{} minutes and \FmainorderFAIRdl{} points. Their effect on cost is at most about 1\% (\FmainorderSJFcost{}\% for SJF, \FmainorderEDFcost{}\% for EDF). Averaged over the four orders, the cost-aware rule changes cost per job by \FmainCOSTcost{}\% (\FmainCOSTcostlo{} to \FmainCOSTcosthi{}), mean wait by \FmainCOSTwait{} minutes and deadline success by \FmainCOSTdl{} points.
+
+\emph{Choosing a cheaper idle machine without waiting saves almost nothing.} The cheapest rule changes cost by \FmainCHEAPcost{}\% (\FmainCHEAPcostlo{} to \FmainCHEAPcosthi{}) averaged over orders. I did not count how often several machines are idle together, but the machines are busy most of the time (Section~\ref{sec:util}), so a choice among idle machines is probably rare. The saving needs the willingness to wait.
+
+\emph{The cost of waiting depends on the queue order.} The cost-aware rule adds \FFIFOwait{} minutes of wait under FIFO and \FSJFwait{} under SJF, but \FEDFwait{} under EDF (Table~\ref{tab:ruleeffect}). Relative to FIFO the extra wait is \FintSJFwait{} minutes (\FintSJFwaitlo{} to \FintSJFwaithi{}) larger under SJF, \FintEDFwait{} (\FintEDFwaitlo{} to \FintEDFwaithi{}) larger under EDF, and \FintFAIRwait{} (\FintFAIRwaitlo{} to \FintFAIRwaithi{}) under FAIR. The deadline loss is \FFIFOdl{}, \FSJFdl{}, \FEDFdl{} and \FFAIRdl{} points for FIFO, SJF, EDF and FAIR, and the interaction intervals for SJF and EDF include zero (\FintSJFdllo{} to \FintSJFdlhi{} and \FintEDFdllo{} to \FintEDFdlhi{}). The cost saving is \FintSJFcost{} and \FintEDFcost{} points larger under SJF and EDF than under FIFO. I tested the mechanism no further.
+
+When deadlines are four times as loose, the cost-aware rule saves \LFIFOcost{}\% under FIFO and \LEDFcost{}\% under EDF, and its deadline effect is \LFIFOdl{} points under FIFO (\LFIFOdllo{} to \LFIFOdlhi{}) but \LSJFdl{} and \LEDFdl{} under SJF and EDF. Under the size-independent deadline variant the saving is \SFIFOcost{}\% (FIFO) to \SEDFcost{}\% (EDF). These are separate scenario runs with the same seeds, not a fit.
+
+\textbf{Where the saving comes from.} Table~\ref{tab:decomp} splits the cost-aware change under FIFO (COST). Cost per job is busy seconds per job times the mean price per busy second, so the log change divides exactly into the two. It is \COSTdectotal{}\% (\COSTdectotallo{} to \COSTdectotalhi{}), made up of \COSTdecbusy{}\% in busy seconds per job and \COSTdecprice{}\% in price per busy second. The price per second goes up, so the saving does not come from running on machines that are cheaper per second. The rule picks the machine with the lowest estimated runtime times price, which is usually a fast OptiX worker; more work goes to OptiX machines (\COSTdecOPTIX{} price units per 1000 jobs) and less to CPU, OpenCL and CUDA machines (\COSTdecCPU{}, \COSTdecOPENCL{} and \COSTdecCUDA{}). Part of the saving is lower exposure to failures: cost on failed attempts changes by \COSTdecwaste{} per 1000 jobs. The machine-class split depends on my price ratios.
+
+\begin{table}[t]
+\centering
+\caption{Decomposition of the change in cost per job from FIFO at baseline, mean and 95\% interval. The first block is in log-percent; its last two rows sum to the first. The second block is in price units per 1000 jobs.}
+\label{tab:decomp}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_decomp.tex}}
+\end{table}
+
+\textbf{COST parameters.} Table~\ref{tab:costparams} and Fig.~\ref{fig:costfrontier} show five settings of the price ratio $\tau$ and slack margin $\theta$, all against FIFO with paired intervals. Every setting lowers cost by \CPEcost{}\% to \CPAcost{}\%. Moving from $(1,0)$ to $(1.25,2)$ cuts the extra wait from \CPAwait{} to \CPDwait{} minutes and the deadline loss from \CPAdeadline{} to \CPDdeadline{} points. The setting $(2,1)$ changes cost by \CPEcost{}\% with an extra wait of \CPEwait{} minutes (\CPEwaitlo{} to \CPEwaithi{}) and a deadline change of \CPEdeadline{} points (\CPEdeadlinelo{} to \CPEdeadlinehi{}), whose interval includes zero. My default $(1.25,1)$ is not on the best part of this frontier. Five settings are a sketch, not an optimization.
+
+\begin{table}[t]
+\centering
+\caption{COST parameters at baseline: price ratio $\tau$ and slack margin $\theta$. Paired change from FIFO, mean and 95\% interval.}
+\label{tab:costparams}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_costparams.tex}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{fig_costfrontier.pdf}
+\caption{COST parameter settings $(\tau,\theta)$ on the cost and deadline plane, with the baseline FIFO, SJF, DEADLINE and FAIR. Bars are 95\% bootstrap intervals.}
+\label{fig:costfrontier}
+\end{figure}
+
+\subsection{Billing}
+\label{sec:billing}
+The saving above exists when idle machines are not billed. Table~\ref{tab:billwin} bills a fraction $\alpha$ of idle time, including down time, in two ways (Section~\ref{sec:metrics}). With idle time billed over the makespan, COST's change against FIFO is \COSTbwz{}\% at $\alpha=0$, \COSTbwmh{}\% at $\alpha=0.5$ and \COSTbwmf{}\% (\COSTbwmflo{} to \COSTbwmfhi{}) at $\alpha=1$. I had read the last figure as a saving that survives full billing, because COST's makespan is shorter than FIFO's (\COSTmakespandiff{}\%, from \FIFOmakespanh{} to \COSTmakespanh{} hours). That reading is wrong for a fleet that is paid for whether or not it is busy: the makespan depends on how each scheduler drains the last few jobs of a finite run, so it is not a fair common horizon. With idle time billed over the arrival window $[0,H]$, which is the same for every scheduler on a seed, the change is \COSTbwwh{}\% at $\alpha=0.5$ and \COSTbwwf{}\% (\COSTbwwflo{} to \COSTbwwfhi{}) at $\alpha=1$. The saving disappears when an always-on fleet is paid in full. The makespan-based accounting also charges SJF and DEADLINE \SJFbwmf{}\% and \DEADLINEbwmf{}\% extra at $\alpha=1$; over the arrival window the figures are \SJFbwwf{}\% and \DEADLINEbwwf{}\%.
+
+So the cost-aware rule saves money only if machines are billed by use, as with on-demand instances that can be released when idle, and the fleet is not otherwise paid for. The window accounting still uses a finite run and a fleet chosen by me; it is a sensitivity check, not a price forecast.
+
+\begin{table}[t]
+\centering
+\caption{Change in cost per job from FIFO, \%, when a fraction of idle time is billed. Idle time is billed over the makespan or over the arrival window, down time included.}
+\label{tab:billwin}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_billwin.tex}}
+\end{table}
+
+\subsection{Realized utilization}
+\label{sec:util}
+The nominal load of 0.85 uses reference-speed capacity and ignores failures. Table~\ref{tab:util} and Fig.~\ref{fig:util} give the realized values. Over the arrival window FIFO, SJF, DEADLINE and FAIR keep the up machines busy \FIFOutilarr{}, \SJFutilarr{}, \DEADLINEutilarr{} and \FAIRutilarr{} of the time, close to but not equal to 0.85, and the service demand they see is \FIFOrhosvc{} of up capacity. COST keeps them busy only \COSTutilarr{} of the time (\COSTrhosvc{} service demand) because it leaves machines idle while it waits. That idle capacity is consistent with COST's longer wait, and it is why the saving shrinks when idle time is paid for. Over the whole run, including the drain, utilization is \FIFOutilall{} for FIFO and \COSTutilall{} for COST. At nominal loads of 0.6 and 1.05 the realized values for FIFO are \FIFOloadAutil{} and \FIFOloadEutil{}, so the sweep labels in Figs.~\ref{fig:sweepa} and~\ref{fig:sweepb} are nominal.
+
+\begin{table}[t]
+\centering
+\caption{Realized utilization at baseline (nominal load 0.85): busy and service seconds over up seconds in the arrival window, and busy over up seconds for the whole run.}
+\label{tab:util}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_util.tex}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\columnwidth]{fig_utilization.pdf}
+\caption{Realized utilization against nominal offered load, over the arrival window.}
+\label{fig:util}
+\end{figure}
+
+\subsection{Fairness}
+\label{sec:fair}
+Under FIFO the under-share users wait \FIFOunderwait{} minutes and the over-share users \FIFOoverwait{} (ratio \FIFOisoratio{}), because the queue does not look at users. Fair share cuts the under-share wait to \FAIRunderwait{} minutes (change \FAIRdunder{}, \FAIRdunderlo{} to \FAIRdunderhi{}) and raises the over-share wait to \FAIRoverwait{} minutes (change \FAIRdover{}, \FAIRdoverlo{} to \FAIRdoverhi{}), a ratio of \FAIRisoratio{}. That is what the policy promises. SJF protects the under-share users almost as well (\SJFunderwait{} minutes) and also helps the over-share users (\SJFoverwait{} minutes, change \SJFdover{}), because their jobs are smaller on average, and it does so without using the user identity. If the aim is to protect small submitters, SJF delivers most of it here. If the aim is to charge heavy submitters for their load, only FAIR does. Jain's index over slowdown is \FAIRjainbsd{} for FAIR against \FIFOjainbsd{} for FIFO; it drops because fair share makes users unequal on purpose, which is why I do not use it as the headline.
+
+Table~\ref{tab:skew} shows the same measures under other user mixes. With balanced shares FAIR still delays over-share users, because user 0's jobs are larger in my model and so use more of the fair-share budget.
+
+\begin{table}[t]
+\centering
+\caption{Policy-aligned fairness at baseline: mean wait of jobs of under-share and over-share users, and the ratio of the two (mean over seeds of per-seed ratios).}
+\label{tab:policyfair}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_policyfair.tex}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{User-mix sensitivity (balanced: 20\% each; base: 45/25/15/10/5; extreme: 70/10/10/5/5). Means over seeds, minutes. Light users are the four lighter submitters.}
+\label{tab:skew}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_skew.tex}}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_fairness.pdf}
+\caption{Mean wait of jobs of under-share users, over-share users and the largest 20\% of jobs at baseline. Points are means with 95\% bootstrap intervals.}
+\label{fig:fair}
+\end{figure*}
+
+\subsection{Starvation and tail waits}
+\label{sec:tails}
+\begin{table*}[t]
+\centering
+\caption{Tail of the wait distribution at baseline. P95 and P99 are per-run percentiles, Max is the per-run maximum, all averaged over seeds; the last column is the share of jobs waiting over 4\,h. Intervals are 95\% bootstrap intervals over seeds.}
+\label{tab:tail}
+\footnotesize
+\input{generated/table_tail.tex}
+\end{table*}
+
+Counting jobs that wait over two hours, SJF and DEADLINE are well below FIFO (\SJFstarved{} and \DEADLINEstarved{} against \FIFOstarved{}) and FAIR is slightly below (\FAIRstarved{}). The tail differs (Table~\ref{tab:tail}). Against FIFO, SJF and DEADLINE shorten the 95th-percentile wait by \SJFdtpnf{} and \DEADLINEdtpnf{} minutes but lengthen the 99th percentile by \SJFdtpnn{} (\SJFdtpnnlo{} to \SJFdtpnnhi{}) and \DEADLINEdtpnn{} (\DEADLINEdtpnnlo{} to \DEADLINEdtpnnhi{}) minutes and the maximum by \SJFdtmax{} and \DEADLINEdtmax{} minutes, about \SJFmaxratio{} and \DEADLINEmaxratio{} times FIFO's mean maximum. DEADLINE has the longest 99th percentile and maximum by point estimate, but its interval overlaps SJF's, so I do not rank the two. FAIR is worse than FIFO at every tail measure: \FAIRdtpnf{} minutes at the 95th percentile, \FAIRdtpnn{} at the 99th and \FAIRdtmax{} at the maximum (all intervals above zero).
+
+COST has a longer 95th and 99th percentile than FIFO (\COSTdtpnf{} and \COSTdtpnn{} minutes). Its maximum is \COSTdtmax{} minutes (\COSTdtmaxlo{} to \COSTdtmaxhi{}) against FIFO, an interval that includes zero, so I do not claim COST has a shorter maximum wait, although its mean maximum is the smallest of the six. The share of jobs waiting over four hours is \FAIRstarvedfourh{} for FAIR, \COSTstarvedfourh{} for COST and \FIFOstarvedfourh{} for FIFO, with overlapping intervals, so those three are not separated. SJF and DEADLINE have fewer four-hour waits than FIFO (\SJFstarvedfourh{} and \DEADLINEstarvedfourh{}).
+
+In the largest 20\% of jobs, mean wait is \SJFlargewait{} minutes under SJF, \DEADLINElargewait{} under DEADLINE and \FAIRlargewait{} under FAIR, against \FIFOlargewait{} under FIFO (intervals overlap). So on average large jobs are not worse off under SJF or DEADLINE, yet the maxima are about twice FIFO's. I did not identify which jobs hold the longest waits.
+
+\subsection{Deadlines that do not scale with job size}
+\label{sec:dlmode}
+Table~\ref{tab:dlmode} repeats the baseline with the size-independent deadline. Deadline success is lower for every scheduler, because large jobs no longer get extra slack. The order does not change: SJF and DEADLINE are level at \SJFdmdeadline{} and \DEADLINEdmdeadline{}, FAIR is at \FAIRdmdeadline{}, FIFO at \FIFOdmdeadline{} and COST at \COSTdmdeadline{}. COST's saving against FIFO is \COSTdmcost{}\% (\COSTdmcostlo{} to \COSTdmcosthi{}). DEADLINE's lead over SJF in the baseline (\DEADLINEdeadlineok{} against \SJFdeadlineok{}) is gone here, so I do not read that gap as a general property of earliest-deadline rules.
+
+\begin{table}[t]
+\centering
+\caption{Baseline with size-proportional deadlines (the main setting) and size-independent deadlines. Dl.\ is deadline success. Wait (min) and the cost change from FIFO are for the size-independent variant.}
+\label{tab:dlmode}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_dlmode.tex}}
+\end{table}
+
+\subsection{Robustness}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_sweeps_a.pdf}
+\caption{One-factor sweeps of nominal offered load, failure-rate multiplier and runtime-estimate error. Bands are 95\% bootstrap intervals.}
+\label{fig:sweepa}
+\end{figure*}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_sweeps_b.pdf}
+\caption{One-factor sweeps of license seats, GPU price multiplier and deadline slack multiplier.}
+\label{fig:sweepb}
+\end{figure*}
+Figs.~\ref{fig:sweepa} and~\ref{fig:sweepb} sweep six parameters. Table~\ref{tab:robust} reduces the \NSCEN{} distinct 12-machine scenarios (the baseline and the sweep points that differ from it, with the user-mix and size-independent deadline variants) to a worst case per scheduler, plus a mean rank on three metrics. Sweep points that equal the baseline are not counted again; the larger-fleet runs are reported separately.
+
+\textbf{Load.} From nominal 0.6 to 1.05, FIFO's deadline success falls from \FIFOloadAdeadlineok{} to \FIFOloadEdeadlineok{}, SJF's from \SJFloadAdeadlineok{} to \SJFloadEdeadlineok{} and DEADLINE's from \DEADLINEloadAdeadlineok{} to \DEADLINEloadEdeadlineok{}. The cost saving of COST shrinks as load rises (cost per job \COSTloadAcostperjob{} at 0.6 and \COSTloadEcostperjob{} at 1.05). At 1.05 the run is a finite drain of 1200 jobs, so I do not read it as steady-state behavior.
+
+\textbf{Failures.} With no failures FIFO's deadline success is \FIFOfailmultAdeadlineok{} and at eight times the baseline rate it is \FIFOfailmultEdeadlineok{}; SJF and DEADLINE go from \SJFfailmultAdeadlineok{} and \DEADLINEfailmultAdeadlineok{} to \SJFfailmultEdeadlineok{} and \DEADLINEfailmultEdeadlineok{}. At the baseline rate there are about \FIFOfailures{} failures and \FIFOretries{} retries per run. The share of cost wasted on failed attempts is \FIFOwastedfrac{} for FIFO at baseline and grows to about 0.3 at eight times the baseline rate for every scheduler (raw column \texttt{wasted\_frac}). Because retries on the same worker repeat the same duration, these results understate the variance of retried jobs.
+
+\textbf{Estimate error.} FIFO ignores size estimates, so it is unaffected. SJF's deadline success falls from \SJFestsigmaAdeadlineok{} with perfect estimates to \SJFestsigmaEdeadlineok{} at log standard deviation 1.5, and its mean wait rises from \SJFestsigmaAmeanwait{} to \SJFestsigmaEmeanwait{} minutes. DEADLINE moves less (\DEADLINEestsigmaAdeadlineok{} to \DEADLINEestsigmaEdeadlineok{}). Even with the worst error both stay far above FIFO.
+
+\textbf{Licenses.} Fewer seats raise waits for all schedulers, and DEADLINE is the most sensitive: its mean wait goes from \DEADLINElicenseseatsDmeanwait{} minutes with six seats to \DEADLINElicenseseatsAmeanwait{} with two, against \SJFlicenseseatsDmeanwait{} to \SJFlicenseseatsAmeanwait{} for SJF. I did not investigate why.
+
+\textbf{Prices.} Scaling the GPU price changes the absolute cost but not the ordering. COST's cost per job is \COSTgpupricemultAcostperjob{} against \FIFOgpupricemultAcostperjob{} for FIFO at a multiplier of 0.5, and \COSTgpupricemultDcostperjob{} against \FIFOgpupricemultDcostperjob{} at 4. COST's mean wait grows with the multiplier, from \COSTgpupricemultAmeanwait{} to \COSTgpupricemultDmeanwait{} minutes; I did not isolate the mechanism.
+
+\textbf{Deadline slack.} At four times the baseline slack COST's cost per job is \COSTdeadlinemultDcostperjob{} against \FIFOdeadlinemultDcostperjob{}, its deadline success is \COSTdeadlinemultDdeadlineok{} against \FIFOdeadlinemultDdeadlineok{}, and its mean wait is \COSTdeadlinemultDmeanwait{} minutes against \FIFOdeadlinemultDmeanwait{}: a long wait is harmless when it fits inside the deadline. At half the baseline slack COST's deadline success is \COSTdeadlinemultAdeadlineok{} against \FIFOdeadlinemultAdeadlineok{}.
+
+\begin{table}[t]
+\centering
+\caption{Worst case over the \NSCEN{} distinct 12-machine scenarios (mean over seeds in each). Rank$^*$ is the mean rank among the five main schedulers over all scenarios and three metrics (deadline success, cost per job, mean wait); lower is better. COSTGREEDY is not ranked. Min dl.\ is minimum deadline success, Max cost is maximum cost per job, Max starved is the maximum share waiting over 2\,h and Max P95 is the maximum 95th-percentile wait in minutes.}
+\label{tab:robust}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_robust.tex}}
+\end{table}
+
+DEADLINE and SJF have the best mean ranks, FAIR is next, and FIFO and COST are last. COST's rank mixes first place on cost with last place on wait and deadline success. No scheduler wins on all three metrics, and the ones that win on two (SJF or DEADLINE) tie FIFO on the third.
+
+\subsection{Larger fleets}
+\label{sec:scale}
+Table~\ref{tab:fleet} and Fig.~\ref{fig:fleet} repeat the baseline with 24 and 48 workers, with the class mix, job count and license seats scaled in proportion and the same nominal load, so each fleet sees the same relative pressure. These runs use \FSseeds{} seeds, and I did not run larger fleets than \FSmax{} workers because the cost-aware rule becomes slow in my implementation. Larger fleets help every scheduler, since a bigger pool smooths out bursts, and the lead of SJF and DEADLINE over FIFO in deadline success narrows from \SJFfsAdl{} to \SJFfsCdl{} points and from \DEADLINEfsAdl{} to \DEADLINEfsCdl{} points, but does not close. COST behaves differently. Its cost change grows (\COSTfsAcost{}\% at 12 workers, \COSTfsBcost{}\% at 24, \COSTfsCcost{}\% at 48), but so does its deadline loss against FIFO (\COSTfsAdl{}, \COSTfsBdl{}, \COSTfsCdl{} points), and at 48 workers its mean wait is \COSTfsCmwait{} minutes against \FIFOfsCmwait{} for FIFO. In this model the waiting rule does not scale: with more machines there are more busy cheaper machines to wait for, and the delay estimate, which I fixed by hand on the 12-machine pilot, is then too optimistic. The reservation ablation in Section~\ref{sec:rdbres} is consistent with that explanation. The qualitative ordering from the 12-machine fleet holds, but the size of the cost-aware trade-off does not carry over.
+
+\begin{table}[t]
+\centering
+\caption{Larger fleets at nominal load 0.85. Deadline success and mean wait (min), then paired change from FIFO in cost per job and in deadline success (pp). The 12-machine columns are the baseline (100 seeds); the others use \FSseeds{} seeds.}
+\label{tab:fleet}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_fleet.tex}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_fleet.pdf}
+\caption{Deadline success and mean wait against fleet size at nominal load 0.85.}
+\label{fig:fleet}
+\end{figure}
+
+\section{RDB: Reservation-Based Deadline and Budget Dispatch}
+\label{sec:rdb}
+\subsection{What the factorial says a policy should do}
+Four observations from Sections~\ref{sec:factorial} to~\ref{sec:scale} set the design.
+\begin{enumerate}
+\item The cheapest idle machine saves almost nothing (\FmainCHEAPcost{}\% over orders). A saving needs the option to wait for a busy machine.
+\item The cost of waiting depends on the order. The cost-aware rule adds \FFIFOwait{} minutes of wait under FIFO but \FEDFwait{} under EDF, while EDF gives the largest saving. My explanation, which the reservation ablation below tests, is that several jobs each decide to wait for the same cheap machine and the delay each one estimated is too short: the rule counts the jobs ahead of it in the queue, not the jobs that have already chosen to wait for that machine.
+\item The same error grows with the fleet. On 48 machines the cost-aware rule loses \COSTfsCdl{} points of deadline success against FIFO, because there are more busy cheap machines to wait for.
+\item The saving depends on the bill. It disappears when idle time is paid over a common window (Section~\ref{sec:billing}), so the cost a dispatcher minimizes has to follow the billing model.
+\end{enumerate}
+The cost-aware rule also tests slack against a hand-set margin $\theta$, and the COST parameter sweep shows that the right margin depends on the setting. RDB replaces each of these with an explicit mechanism.
+
+\subsection{The algorithm}
+RDB runs at the same events as the other schedulers. Let $U$ be the up workers, $r_w$ the relative time of worker $w$, $p_w$ its price per second, $\hat W_j$ the estimated work of job $j$, $d_j$ its deadline and $t$ the current time.
+\begin{enumerate}
+\item \emph{Order.} Take the queue in EDF order (Section~\ref{sec:factorial} shows EDF and SJF give the best deadline success; EDF uses the deadline directly). Skip jobs that need a license seat when none is left. Plan at most $K=k\,|U|$ jobs.
+\item \emph{Reservations.} Each worker has an expected free time $a_w$: $t$ if idle, otherwise the estimated end of its running attempt. When a job is planned on $w$, $a_w$ grows by the job's estimated runtime $\hat W_j r_w$, and $w$ is marked as promised. Later jobs in the same plan see these reservations, so two jobs cannot both count on the same machine becoming free.
+\item \emph{Risk-priced placement.} For each $w$, with start $s=a_w$ and runtime $\rho=\hat W_j r_w$, the estimated miss probability is
+\[ P_{jw} = 1-\Phi\!\left(\frac{\ln(d_j-t)-\ln(s-t+\rho)}{\sigma}\right), \]
+a log-normal model of the runtime error. $\sigma$ is estimated online from completed attempts as the root mean square of $\ln(\text{actual}/\text{estimated})$, shrunk towards a prior of 0.25 with weight 20 attempts. The score is $m_w+\lambda P_{jw}$, where $m_w$ is the marginal billed cost: $p_w\rho$ under busy-time billing. The job takes the worker with the lowest score; ties go to the earlier start, then the earlier finish, then the lower index.
+\item \emph{Commit or wait.} If the chosen worker is idle and not promised, the job starts now. Otherwise it keeps its reservation and waits for the next event, when the plan is rebuilt from scratch. A job whose lowest miss probability is above 0.95 is treated as lost: it takes the cheapest idle worker if one is free and reserves nothing, so it does not block jobs that can still finish in time.
+\item \emph{Spending controller.} $\lambda$ is the price of a miss in cost units. The operator sets a budget ratio $b$: spend at most $b\,\bar p$ per second of estimated reference work, where $\bar p=\sum_w p_w/\sum_w r_w^{-1}$ is the price of reference work when every worker is equally busy. After each completion, with $C$ the busy-time cost billed so far and $R$ the estimated reference work completed, $B=b\,\bar p R$ and $\lambda\leftarrow\mathrm{clip}(\lambda\,e^{\kappa(B-C)/B},\,0.01,\,100)$. Spending under budget raises $\lambda$ and buys deadline safety; spending over budget lowers it.
+\end{enumerate}
+The \emph{spend ratio} $C/(\bar p R)$ is reported for every policy; it is 1 for a schedule that uses all workers in proportion to their speed and below 1 for one that favours the cheap-per-job machines.
+
+Two billing variants change only $m_w$. \emph{RDB-W} uses the extra billed seconds that the attempt adds to the worker's lease, with leases opened in whole windows of $W$ seconds and extended in whole windows while work starts before the paid end. \emph{RDB-A} sets $m_w=0$, for a fleet that is paid for anyway; it then waits only when waiting lowers the miss probability, and its controller is off. The ablations remove one mechanism each: no reservations ($a_w=t$ for every worker, so a job may wait for a busy worker but later jobs do not see it), deterministic feasibility ($P\in\{0,1\}$ from the point estimate), fixed $\lambda$, fixed $\sigma$, and FIFO order.
+
+The code is \texttt{src/rendersched/rdb.py}. Each event costs $O(K|U|)$ score evaluations. In my implementation a 48-machine run of 4{,}800 jobs takes about two minutes on a loaded laptop.
+
+\subsection{Tuning protocol}
+Before running any held-out seed I fixed the objective: at $b=\Fzbudget{}$, maximize mean deadline success over the 40 tuning seeds subject to a mean spend ratio of at most $b$, breaking ties within 0.002 by lower mean wait. The grid was $\lambda_0\in\{0.5,1,2,4,8\}$, $\kappa\in\{0,0.05,0.2,0.5\}$ and $k\in\{1,2,4\}$, \Fzconfigs{} configurations. All \Fzfeasible{} met the spend constraint, so the constraint did not choose anything. The frozen values are $\lambda_0=\Fzlambdazero{}$, $\kappa=\Fzkappa{}$ and $k=\Fzkfactor{}$. The prior $\sigma_0=0.25$, the lost-cause threshold 0.95 and the $\lambda$ clip were set by hand before tuning and not searched. \texttt{results/tuning/} holds the grid and the frozen file, and rerunning the tuning reproduced the same choice.
+
+\section{RDB on Held-Out Seeds}
+\label{sec:rdbres}
+\subsection{Against every baseline}
+Table~\ref{tab:rdbabs} gives all 13 policies on the held-out seeds and Table~\ref{tab:rdbmain} the paired differences. RDB has the lowest cost per job (\ARDBcostperjob{}) and the highest deadline success (\ARDBdeadlineok{}). Against EDF with the fastest machine, the best deadline baseline, it changes cost by \RDEADLINEcostperjob{}\% (\RDEADLINEcostperjoblo{} to \RDEADLINEcostperjobhi{}) and deadline success by \RDEADLINEdeadlineok{} points (\RDEADLINEdeadlineoklo{} to \RDEADLINEdeadlineokhi{}). Against EDF with the cost-aware rule, the cheapest baseline that keeps deadline success near 0.9, it changes cost by \REDFCOSTcostperjob{}\% (\REDFCOSTcostperjoblo{} to \REDFCOSTcostperjobhi{}), deadline success by \REDFCOSTdeadlineok{} points (\REDFCOSTdeadlineoklo{} to \REDFCOSTdeadlineokhi{}) and mean wait by \REDFCOSTmeanwait{} minutes. RDB is cheaper with a higher deadline success, both intervals excluding zero, against \RDBdominates{} of the 12 baselines.
+
+\begin{table*}[t]
+\centering
+\caption{All policies on the \NSEEDS{} held-out seeds at baseline. Means over seeds; times in minutes. Util.\ is realized utilization over the arrival window; Under and Over are the mean waits of jobs of under-share and over-share users.}
+\label{tab:rdbabs}
+\footnotesize
+\input{generated/table_rdb_abs.tex}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{RDB minus each baseline on the held-out seeds, paired by seed; mean and 95\% bootstrap interval. Cost is relative (\%), deadline success in percentage points, waits in minutes.}
+\label{tab:rdbmain}
+\footnotesize
+\adjustbox{max width=\textwidth}{\input{generated/table_rdb_main.tex}}
+\end{table*}
+
+The price is paid in waiting and tails. RDB's mean wait (\ARDBmeanwait{} minutes) is between the cost-aware rules and the non-waiting ones, but its 99th-percentile wait (\ARDBpnineninewait{} minutes) and maximum (\ARDBmaxwait{}) are the longest of all policies, against \ADEADLINEpnineninewait{} and \ADEADLINEmaxwait{} for EDF with the fastest machine. Its mean lateness over all jobs is \ARDBmeanlate{} minutes, against \ADEADLINEmeanlate{} for EDF and \AEDFCOSTmeanlate{} for EDF with the cost-aware rule: RDB misses fewer deadlines, but the jobs it gives up on wait long, because a lost job only gets an idle machine nobody else wants. Realized utilization is \ARDButiluparr{}, the lowest of all, since RDB holds machines idle while jobs wait for cheaper ones. Under-share users wait \ARDBunderwait{} minutes, longer than under SJF (\ASJFunderwait{}) or FAIR (\AFAIRunderwait{}); RDB does not look at users. Deadline success for the largest 20\% of jobs is \ARDBdllarge{}, against \ADEADLINEdllarge{} for EDF.
+
+\subsection{Ablations}
+Table~\ref{tab:rdbabl} removes one mechanism at a time. Reservations matter most: without them deadline success changes by \AbRDBnoResdeadlineok{} points and mean wait by \AbRDBnoResmeanwait{} minutes, which is the failure the factorial suggested. Replacing the miss probability by a deterministic test changes deadline success by \AbRDBnoRiskdeadlineok{} points, and FIFO order by \AbRDBFIFOdeadlineok{} points. The controller and the online $\sigma$ matter less: a fixed $\lambda$ is \AbRDBfixLamcostperjob{}\% in cost and \AbRDBfixLamdeadlineok{} points in deadline success with \AbRDBfixLammeanwait{} minutes more wait, and a fixed $\sigma$ changes deadline success by \AbRDBnoSigmadeadlineok{} points. So the controller mainly trades a little cost for deadlines and wait, and the online $\sigma$ adds about a point.
+
+\begin{table*}[t]
+\centering
+\caption{Ablations on the held-out seeds: each variant minus RDB, paired; mean and 95\% interval. Util.\ is the change in realized utilization.}
+\label{tab:rdbabl}
+\footnotesize
+\adjustbox{max width=\textwidth}{\input{generated/table_rdb_abl.tex}}
+\end{table*}
+
+\subsection{Billing windows and always-on fleets}
+Table~\ref{tab:rdbbill} re-bills the held-out runs under lease windows of 15 minutes, 1 hour and 4 hours, in which a machine is paid in whole windows from the start of a lease that stays open while work keeps arriving, and under always-on billing over the arrival window (Section~\ref{sec:metrics}). The lease windows run as separate simulations with the same seeds, so the window-aware variant can react to them. Under busy-time billing RDB saves \BillRDBBusy{}\% against FIFO; with 1-hour leases \BillRDBLeaseoneh{}\% and with 4-hour leases \BillRDBLeasefourh{}\%, where EDF with the cost-aware rule saves more (\BillEDFCOSTLeasefourh{}\%). Under always-on billing RDB changes cost by \BillRDBAlwayson{}\% against FIFO and RDB-A by \BillRDBAAlwayson{}\%. Every machine is paid over the same window, so the difference can only come from busy time after the last arrival, which this accounting bills on top; I did not separate that further. An always-on operator gains nothing from RDB's machine choice and should keep only its deadline handling (RDB-A, deadline success \ARDBAdeadlineok{}). Making the marginal cost follow the lease (RDB-W) did not work: it saves \BillRDBWLeaseonefivemin{}\% with 15-minute leases, a little more than RDB, but its deadline success falls to \ARDBWdeadlineok{} with 1-hour leases, which is consistent with a job that would open a new window looking expensive and waiting. The busy-time marginal cost gave the better trade-off at every window length I tried.
+
+\begin{table}[t]
+\centering
+\caption{Change in cost per job from FIFO (\%) on the held-out seeds under five billing models. Leases are billed in whole windows; always-on bills the whole fleet over the arrival window. The last column is deadline success with 1-hour leases.}
+\label{tab:rdbbill}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_rdb_bill.tex}}
+\end{table}
+
+\subsection{The spending target}
+Table~\ref{tab:rdbbud} varies the budget ratio $b$ on the held-out seeds. The spend ratio barely moves (\BudAspend{} at $b=\BudAb{}$, \BudEspend{} at $b=\BudEb{}$), while deadline success goes from \BudAdl{} to \BudEdl{} and mean wait from \BudAwait{} to \BudEwait{} minutes. The target never binds: at the frozen $b$ RDB spends below budget, so $\lambda$ rises towards its cap (mean final value \ARDBrdblambdaend{}). A lower $b$ drives $\lambda$ down and makes jobs wait, but RDB finds no cheaper schedule by waiting more, so it spends about the same. In this workload the controller is a deadline knob, not a budget guarantee, and an operator who needs a hard spending cap would need a different mechanism.
+
+\begin{table}[t]
+\centering
+\caption{RDB on the held-out seeds at five budget ratios $b$ ($^\dagger$: the frozen value). Spend ratio is billed cost over $\bar p$ times reference work.}
+\label{tab:rdbbud}
+\scriptsize
+\adjustbox{max width=\columnwidth}{\input{generated/table_rdb_budget.tex}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_rdb_frontier.pdf}
+\caption{Cost and deadline success on the held-out seeds: the 12 grid policies (colour is the queue order, marker the machine rule) and RDB at five budget ratios.}
+\label{fig:rdbfront}
+\end{figure}
+
+\subsection{Other settings and larger fleets}
+On the \RobN{} characterization scenarios of Table~\ref{tab:robust}, which reuse seeds 0 to \NSEEDSm{}, RDB is cheaper than EDF with the cost-aware rule in \RobEDFCOSTcheaper{} and has a higher deadline success in \RobEDFCOSThigher{} (both counted only when the paired interval excludes zero). Its worst deadline difference against that rule is \RobEDFCOSTdmin{} points and its worst cost difference \RobEDFCOSTcmax{}\% (Table~\ref{tab:rdbrob}). The losses are where the model is least like the baseline: at eight times the failure rate RDB loses deadline success while saving more, with size-independent deadlines it loses a few points, and with runtime-estimate error of log standard deviation 1 or more it costs more but keeps a deadline lead. Against EDF with the fastest machine, RDB is cheaper in \RobDEADLINEcheaper{} of \RobN{} scenarios but has a higher deadline success in only \RobDEADLINEhigher{}, and its worst deadline difference there is \RobDEADLINEdmin{} points. Its deadline lead over EDF on the held-out baseline is small and does not carry across settings; the robust result is the cost saving at a deadline success close to EDF's.
+
+\begin{table}[t]
+\centering
+\caption{RDB over the \RobN{} characterization scenarios (seeds 0 to \NSEEDSm{}). $^a$Number of scenarios in which the paired 95\% interval is below zero for cost or above zero for deadline success. Worst values are point estimates.}
+\label{tab:rdbrob}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_rdb_robust.tex}}
+\end{table}
+
+Table~\ref{tab:rdbfleet} repeats the held-out baseline on 24 and 48 machines (\FSseeds{} held-out seeds). The cost-aware rule's problem from Section~\ref{sec:scale} does not appear: RDB's deadline success is \FlRDBBdl{} and \FlRDBCdl{}, its cost change against FIFO \FlRDBBcost{}\% and \FlRDBCcost{}\%, and against EDF with the cost-aware rule it stays cheaper (\FlRvECcost{}\% at 48 machines) with higher deadline success (\FlRvECdl{} points). Without reservations deadline success falls from \FlRDBnoResAdl{} to \FlRDBnoResCdl{} as the fleet grows, which is the scaling failure of Section~\ref{sec:scale} reproduced inside RDB. The larger fleets use 30 seeds and three sizes, so they show a trend, not a scaling law.
+
+\begin{table*}[t]
+\centering
+\caption{Held-out baseline on 12, 24 and 48 machines (\FSseeds{} seeds for 24 and 48, \NSEEDS{} for 12). Dl.\ is deadline success, Wait is mean wait (min), $\Delta$c is the paired cost change from FIFO (\%). The last row is RDB minus EDF with the cost-aware rule.}
+\label{tab:rdbfleet}
+\footnotesize
+\input{generated/table_rdb_fleet.tex}
+\end{table*}
+
+\section{Measured Renders}
+\label{sec:renders}
+The simulator runs a job of work $W=m\,T_s$ on worker $w$ in $W r_w e^{\epsilon}$ seconds. That model makes three assumptions: time is proportional to the size multiplier $m$, one ratio $r_w$ holds for every scene, and workers do not slow each other down. Blender was not installed on my machine, so I downloaded Blender \RRblender{} LTS for macOS from the Blender release mirror, checked its SHA-256 against the official checksum file and its notarized code signature, and rendered two public demo scenes, \texttt{bmw27} and \texttt{classroom}, pinned by SHA-256 (\texttt{scripts/real\_renders.py}, \texttt{data/DATA\_CARD.md}). The machine is one Apple M1 Pro laptop. The four settings are the CPU limited to 2, 4 and 8 threads and the 16-core Metal GPU; they stand in for machines of different speed but are not different machines. Each scene and setting was rendered at two sample counts, $S$ and $4S$ ($S=16$ for \texttt{bmw27}, 4 for \texttt{classroom}), three times each, in a shuffled order after four discarded warm-up renders, at 960 by 540 pixels with denoising and adaptive sampling off. Then a Metal and an 8-thread CPU render ran three times together. That is \RRnsolo{} single and \RRncorun{} co-run renders in \RRminutes{} minutes. All numbers here are times measured inside Blender's render call.
+
+The laptop was not idle. Other work was running, and the one-minute load average was between \RRloadmin{} and \RRloadmax{} (median \RRloadmed{}) during the run. Repeat noise is therefore larger than on a quiet machine: the median log standard deviation over three repeats is \RRrepsdmed{} and the largest \RRrepsdmax{}, and the within-cell residual correlates with the load average at \RRloadcorr{}. I report the measurements as they are and treat them as a check of the model's shape, not as speed data.
+
+\begin{table}[t]
+\centering
+\caption{Measured render times (mean of three) at two sample counts. Ratio is $t(4S)/t(S)$, which is 4 for a proportional model. Fixed part is the intercept of the line through the two means. Repeat sd is the larger of the two log standard deviations.}
+\label{tab:renders}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_renders.tex}}
+\end{table}
+
+\textbf{Proportionality does not hold for short renders.} Quadrupling the samples multiplied the time by \RRratiomin{} to \RRratiomax{}, never by 4 (Table~\ref{tab:renders}). The line through the two means has an intercept of \RRfixmin{} to \RRfixmax{} seconds, which is up to \RRfixfracmax{}\% of the short render's time and up to \RRfixfrachimax{}\% of the long one's. The GPU has the smallest ratios, so per-render set-up that does not scale with samples (for example building the scene on the device; kernel compilation was excluded by the warm-up) is a large share of a short GPU render. The simulator has no fixed part, so for small jobs it understates the GPU's cost per job and overstates its advantage. The largest intercept, on 2 CPU threads for \texttt{bmw27}, comes with the largest repeat noise and probably reflects host load rather than Blender.
+
+\textbf{One speed ratio per machine is a rough fit.} Table~\ref{tab:renderssep} gives each setting's time relative to 8 CPU threads at the larger sample count. The GPU ratio is \RRmetalbmwtwoseven{} for \texttt{bmw27} and \RRmetalclassroom{} for \texttt{classroom}, and 4 threads are \RRcpufourbmwtwoseven{} and \RRcpufourclassroom{}. An additive fit of log time per sample on a scene term and a setting term leaves a residual standard deviation of \RRsepslopesd{}, and predicting each cell from the others misses by up to \RRsepslopeloo{}\%. With two scenes this is a weak test, and the load noise is of the same size. It is consistent with the Open Data residual spread of about 0.21 that the simulator already draws per job and worker, but it does not show that the model is right.
+
+\begin{table}[t]
+\centering
+\caption{Time relative to 8 CPU threads at the larger sample count, per scene; the setting term of the additive fit of log seconds per sample; and the leave-one-out prediction error of that fit.}
+\label{tab:renderssep}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\adjustbox{max width=\columnwidth}{\input{generated/table_renders_sep.tex}}
+\end{table}
+
+\textbf{Workers on one host interfere.} Run together with a GPU render, the 8-thread CPU render was \RRcocpueight{} times slower than alone, and the GPU render \RRcometal{} times slower. The simulator treats every worker as a separate machine, which is right for a farm of separate hosts and wrong for one that runs a CPU and a GPU job on the same host.
+
+\textbf{Scene weights.} Extrapolating the per-sample time to each scene file's own resolution and sample count, \texttt{classroom} takes \RRscenecpueight{} to \RRscenemetal{} times as long as \texttt{bmw27} depending on the setting, against \RRsceneod{} for the ratio of the Open Data reference times. The Open Data times come from older Blender versions and many machines, so this agreement is loose.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_renders.pdf}
+\caption{Measured renders. Left: render time against samples per pixel, with the line through the two means for each scene and setting; points are single renders. Right: measured seconds per sample against the leave-one-out prediction of the additive scene-plus-setting model.}
+\label{fig:renders}
+\end{figure*}
+
+These three findings bear on RDB in a specific way. RDB's miss probability uses the estimated runtime, and a fixed overhead that the estimate ignores makes short GPU jobs later than planned; the online $\sigma$ absorbs some of that. Interference would make reservations on a shared host optimistic. I did not rerun the evaluation with a fixed overhead or interference in the model; that is the next step and is listed below.
+
+\section{Limits of the Study}
+\label{sec:limits}
+\begin{itemize}
+\item \textbf{It is a simulation, with no real trace.} No real farm, network or production trace was used, and every scheduling result, RDB's included, is simulated. Frames are independent jobs, with no scene loading, asset transfer, GPU memory limit, preemption or migration, and no spot-price dynamics. Benchmark scenes are public test scenes, not production shots.
+\item \textbf{The measured renders are small.} They are 54 renders of two scenes on one laptop, with four settings of one CPU and one GPU rather than different machines, on a host that was heavily loaded by other work. They show that the timing model leaves out fixed per-render overheads, scene-dependent speed ratios and same-host interference. They do not calibrate the model, and I did not rerun the evaluation with those effects added.
+\item \textbf{RDB was designed after seeing the characterization seeds.} Its tuning used separate seeds and its evaluation fresh ones, but its structure came from results on seeds 0 to \NSEEDSm{}, and three of its constants ($\sigma_0$, the lost-cause threshold, the $\lambda$ clip) were set by hand. The tuning grid had 60 points, and the spend constraint never bound. A new workload would need new tuning.
+\item \textbf{RDB's weak points.} It has the longest tail waits and the lowest utilization of all policies, its saving shrinks under long billing windows and is gone under always-on billing, its spending target does not bind, and on the characterization scenarios its deadline lead over EDF with the fastest machine is not consistent. Its window-aware variant did not work.
+\item \textbf{The runtimes are volunteer benchmark times.} One benchmark run of one scene on one host stands in for a job, scaled by a synthetic size multiplier. Hardware generations and Blender versions (2.7x to 2.93) are mixed. A host profile is a submission, not a verified unique machine.
+\item \textbf{Some device backends are missing.} HIP, Metal and oneAPI devices and multi-GPU submissions are not in the fleet.
+\item \textbf{The synthetic parts matter.} Arrival process, batch sizes, user shares, deadline rule, failure rate, repair time, price ratios and license pool are my choices, not calibrated on a farm. The sweeps show how far the conclusions move, not whether any setting is realistic.
+\item \textbf{The workload was tuned on a pilot.} Load, deadline range and base slack were chosen so that FIFO sits mid-range, and COST was redesigned on the same pilot. Absolute deadline levels are not findings. The original pilot output was not kept.
+\item \textbf{The analytic check is partial.} It covers the queue mechanics of the homogeneous case. The four-server comparison uses an approximation, and heterogeneity, failures, licenses and cost rules have no closed form here.
+\item \textbf{Nominal load is not realized load.} The load axis in the sweeps is nominal (Section~\ref{sec:util}).
+\item \textbf{Billing.} The main model bills busy time only, which favors COST. The window accounting is a sensitivity check on a finite run, with a fleet size I chose.
+\item \textbf{Retry noise.} A retry on the same worker repeats its duration.
+\item \textbf{The baselines are simple and untuned.} COST has two parameters and I looked at five settings; my default is not the best of them, and it scales poorly to larger fleets. FAIR has equal weights and one half-life. RDB was tuned and the baselines were not, which favours RDB; the COST sweep (Table~\ref{tab:costparams}) shows how much a tuned cost-aware rule could gain. Preemptive rules, work-stealing and optimization-based schedulers are not tested.
+\item \textbf{Finite horizon and fleet size.} Each 12-machine run has 1200 jobs and drains; results at nominal load 0.95 and 1.05 are about that finite run. The largest fleet has \FSmax{} machines.
+\item \textbf{Seeds and statistics.} Intervals are over 100 seeds per 12-machine scenario and \FSseeds{} for larger fleets; sweeps reuse seeds. I did not correct for the number of metrics looked at, so isolated intervals that exclude zero are weaker evidence than the consistent patterns across scenarios.
+\end{itemize}
+
+\section{Conclusion}
+On this synthetic workload over public render times, queue order and machine rule do different jobs. Order sets waiting and deadlines: size- and deadline-based ordering cut mean wait by 60 to 70\% and raised deadline success from about half to over 90\% at no change in cost, at the price of maximum waits about twice FIFO's. Machine rule sets cost: picking the cheapest idle machine changed cost by \FmainCHEAPcost{}\%, and the rule that waits for a cheaper machine changed it by \FmainCOSTcost{}\% of the busy-time bill, mostly by sending jobs to fast machines, while adding wait and losing deadline success. That saving vanishes when an always-on fleet is billed in full over a common window, and it scales badly to larger fleets in my model. Fair share did what it promises: it protected under-share users and delayed over-share users, and it had longer 95th and 99th percentile waits and maxima than FIFO. The factorial also showed why waiting for a cheaper machine loses deadlines: each job decides alone. RDB plans placements with reservations and prices the estimated miss probability. On held-out seeds it was the cheapest of 13 policies (\RDEADLINEcostperjob{}\% against EDF with the fastest machine, \REDFCOSTcostperjob{}\% against EDF with the cost-aware rule) with the highest deadline success, and it kept that on 48 machines, where the cost-aware rule had degraded. Reservations and the probabilistic miss test carry most of that; the spending controller is a deadline knob rather than a budget guarantee. RDB has the longest tail waits and the lowest utilization, and its saving is for use-based billing only. Measured renders on one laptop show that the timing model omits fixed per-render overheads and same-host interference, which would make RDB's plans optimistic for short GPU jobs and shared hosts. If a farm bills by use, RDB is worth testing with a tail guard added; I have not tested any claim on a real farm.
+
+\section*{Data and Code Availability}
+Code, tests, derived host profiles, raw per-run results, figures, the paper source and a verification log for each reference are in the public artifact repository under \texttt{studies/08-cost-aware-rendering-scheduling}. The 1.9\,GB raw snapshot is not stored. \texttt{scripts/reproduce.sh --refresh-data} downloads the current snapshot and prints its SHA-256; the served file changes daily, so the hash in the data card identifies the one I used. The RDB tuning grid and frozen parameters are in \texttt{results/tuning/}, and the measured render times, machine description and input hashes in \texttt{results/real\_renders/}; Blender and the scene files are not stored, and \texttt{scripts/reproduce.sh --renders} reruns the renders once they are downloaded. The pilot log is in \texttt{results/pilot/}, the analytic check in \texttt{scripts/sanity\_check.py}, and the data card and licence notes in \texttt{data/DATA\_CARD.md} and \texttt{data/LICENSES.md}.
+
+\section*{Acknowledgments}
+I used AI assistants (Kiro and the language models it selected, which I did not record per session) as follows. They wrote or edited most of the simulator code, the test suite, the analysis scripts and the figure code; in this revision an assistant also proposed the RDB design from the factorial results, implemented it and its tests, ran the tuning, the held-out evaluation and the measured renders, and drafted the new sections. They drafted and edited text in all sections, including the abstract, related work, results and limits, and helped look up and format references. I specified the study design and parameters of the earlier revision, set the requirement for a separate tuning split and held-out seeds, checked the numbers in the text against the generated tables, verified each reference record, reviewed the manuscript, and am responsible for its content. The assistants are not authors. No human subjects or personal data were involved.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

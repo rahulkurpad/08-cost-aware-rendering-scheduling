@@ -1,0 +1,3 @@
+abstract_words: 247
+keywords: render farm, job scheduling, deadline-aware scheduling, cloud cost, reservations, fairness, license limits, simulation, reproducibility
+title: Reservation-Based Deadline and Cost Dispatch for Render Farms: A Factorial Study and a Held-Out Evaluation on Public Blender Benchmark Times

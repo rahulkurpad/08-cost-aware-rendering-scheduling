@@ -1,0 +1,21 @@
+\begin{tabular}{llrrr}
+\toprule
+Order & Machine rule & $\Delta$cost/job (\%) & $\Delta$wait (min) & $\Delta$deadline (pp) \\
+\midrule
+FIFO & fastest & 0 & 0 & 0 \\
+FIFO & cheapest & -0.4 & +2.0 & -0.3 \\
+FIFO & cost-aware & -21.0 & +66.5 & +8.3 \\
+\addlinespace
+SJF & fastest & +0.4 & -47.4 & +22.8 \\
+SJF & cheapest & -0.3 & -46.7 & +22.8 \\
+SJF & cost-aware & -28.6 & +26.7 & +22.4 \\
+\addlinespace
+EDF & fastest & +0.3 & -45.4 & +23.1 \\
+EDF & cheapest & -0.2 & -44.9 & +23.1 \\
+EDF & cost-aware & -30.5 & +71.0 & +22.3 \\
+\addlinespace
+FAIR & fastest & +0.3 & -8.0 & +7.7 \\
+FAIR & cheapest & -0.7 & -7.8 & +7.9 \\
+FAIR & cost-aware & -22.4 & +50.7 & +12.8 \\
+\bottomrule
+\end{tabular}

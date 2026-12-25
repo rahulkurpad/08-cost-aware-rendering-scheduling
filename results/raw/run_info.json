@@ -1,0 +1,117 @@
+{
+ "runs": 37320,
+ "seeds": 100,
+ "seconds": 2871.9,
+ "python": "3.13.13",
+ "numpy": "2.5.5",
+ "platform": "macOS-26.7.5-arm64-arm-64bit-Mach-O",
+ "cpus": 10,
+ "rdb_frozen": {
+  "rdb_lambda0": 2.0,
+  "rdb_kappa": 0.2,
+  "rdb_k_factor": 1.0,
+  "rdb_budget_ratio": 0.9
+ },
+ "eval_seeds": [
+  0,
+  99
+ ],
+ "heldout_seeds": [
+  10000,
+  10099
+ ],
+ "tuning_seeds": [
+  5000,
+  5039
+ ],
+ "default_config": {
+  "n_jobs": 1200,
+  "load": 0.85,
+  "fleet": [
+   [
+    "CPU",
+    6
+   ],
+   [
+    "CUDA",
+    3
+   ],
+   [
+    "OPTIX",
+    2
+   ],
+   [
+    "OPENCL",
+    1
+   ]
+  ],
+  "price_per_hour": [
+   [
+    "CPU",
+    1.0
+   ],
+   [
+    "CUDA",
+    2.5
+   ],
+   [
+    "OPENCL",
+    2.0
+   ],
+   [
+    "OPTIX",
+    3.0
+   ]
+  ],
+  "gpu_price_mult": 1.0,
+  "user_shares": [
+   0.45,
+   0.25,
+   0.15,
+   0.1,
+   0.05
+  ],
+  "user_weights": [
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   1.0
+  ],
+  "heavy_user_mu_shift": 0.4,
+  "size_mu": 0.69,
+  "size_sigma": 0.9,
+  "size_min": 0.25,
+  "size_max": 30.0,
+  "batch_mean": 6.0,
+  "batch_max": 40,
+  "license_frac": 0.25,
+  "license_seats": 4,
+  "deadline_base_s": 600.0,
+  "deadline_f_lo": 1.0,
+  "deadline_f_hi": 6.0,
+  "deadline_mult": 1.0,
+  "deadline_mode": "size",
+  "est_sigma": 0.25,
+  "fail_mult": 1.0,
+  "mtbf_h": 12.0,
+  "repair_median_s": 900.0,
+  "repair_sigma": 0.5,
+  "starve_s": 7200.0,
+  "bsd_tau_s": 60.0,
+  "fair_halflife_s": 21600.0,
+  "cost_tau": 1.25,
+  "cost_theta": 1.0,
+  "homog": false,
+  "lease_s": 3600.0,
+  "rdb_lambda0": 2.0,
+  "rdb_kappa": 0.2,
+  "rdb_budget_ratio": 0.9,
+  "rdb_lam_min": 0.01,
+  "rdb_lam_max": 100.0,
+  "rdb_sigma0": 0.25,
+  "rdb_lost_p": 0.95,
+  "rdb_k_factor": 1.0
+ },
+ "quick": false
+}

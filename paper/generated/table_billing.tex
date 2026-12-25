@@ -1,0 +1,20 @@
+\begin{tabular}{lrrr}
+\toprule
+Scheduler & Idle billed 0\% & Idle billed 50\% & Idle billed 100\% \\
+\midrule
+\multicolumn{4}{l}{Mean cost per job (price units)} \\
+FIFO & 0.533 & 0.602 & 0.671 \\
+SJF & 0.535 & 0.613 & 0.690 \\
+DEADLINE & 0.533 & 0.609 & 0.685 \\
+COST & 0.478 & 0.565 & 0.651 \\
+FAIR & 0.535 & 0.603 & 0.671 \\
+COSTGREEDY & 0.531 & 0.601 & 0.671 \\
+\midrule
+\multicolumn{4}{l}{Change from FIFO in cost per job, \% [95\% CI]} \\
+SJF & +0.4 [-0.0, +0.8] & +2.2 [+1.0, +3.5] & +3.8 [+1.8, +6.1] \\
+DEADLINE & +0.1 [-0.3, +0.6] & +1.4 [+0.5, +2.4] & +2.6 [+1.1, +4.1] \\
+COST & -10.6 [-11.8, -9.4] & -6.1 [-7.1, -5.1] & -2.5 [-3.8, -1.2] \\
+FAIR & +0.3 [-0.1, +0.8] & +0.2 [-0.6, +1.1] & +0.2 [-1.0, +1.5] \\
+COSTGREEDY & -0.4 [-0.8, +0.1] & +0.0 [-0.9, +1.0] & +0.5 [-0.9, +2.0] \\
+\bottomrule
+\end{tabular}

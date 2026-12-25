@@ -1,0 +1,22 @@
+{
+ "params": {
+  "rdb_lambda0": 2.0,
+  "rdb_kappa": 0.2,
+  "rdb_k_factor": 1.0
+ },
+ "budget_ratio": 0.9,
+ "tuning_seeds": [
+  5000,
+  5039
+ ],
+ "objective": "max deadline_ok s.t. spend_ratio <= budget; ties within 0.002 to lower mean_wait",
+ "feasible_configs": 60,
+ "configs": 60,
+ "tuning_metrics": {
+  "deadline_ok": 0.9523541666666666,
+  "spend_ratio": 0.8661010679425509,
+  "cost_per_job": 0.437527090652006,
+  "mean_wait": 3509.5193452526682,
+  "p99_wait": 48205.304676842185
+ }
+}

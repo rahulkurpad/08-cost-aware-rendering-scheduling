@@ -1,0 +1,55 @@
+block,order,scene,device,threads,samples,repeat,render_s,process_s,devices,partner,load1_before,load1_after
+solo,0,classroom,CPU,2,16,2,50.998,54.208,CPU,,158.81,111.05
+solo,1,classroom,CPU,2,4,0,18.932,21.763,CPU,,111.05,99.98
+solo,2,bmw27,METAL,8,64,2,16.511,20.934,Apple M1 Pro (GPU - 16 cores),,99.98,94.1
+solo,3,bmw27,CPU,8,16,0,10.954,14.681,CPU,,94.1,90.97
+solo,4,bmw27,METAL,8,64,1,15.013,18.325,Apple M1 Pro (GPU - 16 cores),,90.97,86.81
+solo,5,bmw27,CPU,8,64,0,38.044,41.608,CPU,,86.81,89.25
+solo,6,bmw27,CPU,4,64,2,56.452,59.493,CPU,,89.25,100.68
+solo,7,classroom,CPU,2,16,0,67.183,71.492,CPU,,100.68,96.63
+solo,8,classroom,CPU,2,4,2,15.801,20.259,CPU,,96.63,91.09
+solo,9,classroom,CPU,4,4,0,11.299,14.218,CPU,,91.09,117.66
+solo,10,bmw27,CPU,2,64,0,67.071,69.845,CPU,,117.66,131.81
+solo,11,classroom,CPU,8,4,0,5.738,8.376,CPU,,131.81,134.43
+solo,12,bmw27,CPU,4,16,2,9.624,12.167,CPU,,134.43,136.29
+solo,13,classroom,CPU,8,16,0,21.533,24.802,CPU,,136.29,159.84
+solo,14,bmw27,CPU,2,16,2,20.043,22.942,CPU,,159.84,172.77
+solo,15,classroom,CPU,8,16,2,28.017,31.675,CPU,,172.77,167.77
+solo,16,classroom,CPU,4,4,2,16.01,19.667,CPU,,167.77,166.61
+solo,17,bmw27,METAL,8,16,0,8.691,12.621,Apple M1 Pro (GPU - 16 cores),,166.61,164.33
+solo,18,bmw27,METAL,8,64,0,17.0,20.056,Apple M1 Pro (GPU - 16 cores),,164.33,171.47
+solo,19,classroom,METAL,8,4,2,7.162,15.644,Apple M1 Pro (GPU - 16 cores),,171.47,182.47
+solo,20,classroom,CPU,4,16,1,64.758,72.893,CPU,,182.47,237.4
+solo,21,bmw27,CPU,2,64,1,116.708,121.438,CPU,,237.4,278.07
+solo,22,classroom,METAL,8,16,2,11.706,15.849,Apple M1 Pro (GPU - 16 cores),,278.07,281.33
+solo,23,classroom,METAL,8,4,0,6.738,11.357,Apple M1 Pro (GPU - 16 cores),,281.33,290.22
+solo,24,classroom,METAL,8,16,0,12.519,16.938,Apple M1 Pro (GPU - 16 cores),,290.22,302.01
+solo,25,classroom,CPU,8,16,1,22.585,28.369,CPU,,302.01,319.79
+solo,26,classroom,METAL,8,16,1,14.062,19.063,Apple M1 Pro (GPU - 16 cores),,319.79,317.35
+solo,27,bmw27,CPU,4,16,0,17.022,22.893,CPU,,317.35,319.84
+solo,28,bmw27,CPU,8,64,1,38.947,43.592,CPU,,319.84,298.83
+solo,29,bmw27,CPU,4,64,0,45.182,48.371,CPU,,298.83,290.62
+solo,30,classroom,CPU,2,16,1,51.206,55.365,CPU,,290.62,255.86
+solo,31,bmw27,METAL,8,16,1,11.348,15.889,Apple M1 Pro (GPU - 16 cores),,255.86,261.96
+solo,32,bmw27,CPU,8,16,2,13.311,17.315,CPU,,261.96,258.85
+solo,33,bmw27,CPU,2,64,2,92.914,97.4,CPU,,258.85,259.08
+solo,34,bmw27,CPU,8,16,1,15.647,20.712,CPU,,259.08,277.93
+solo,35,classroom,CPU,8,4,1,10.439,15.83,CPU,,277.93,273.9
+solo,36,classroom,CPU,4,16,2,54.547,58.957,CPU,,273.9,249.06
+solo,37,bmw27,CPU,2,16,0,26.163,29.9,CPU,,249.06,249.73
+solo,38,bmw27,CPU,4,64,1,62.426,65.937,CPU,,249.73,256.79
+solo,39,classroom,METAL,8,4,1,8.616,15.289,Apple M1 Pro (GPU - 16 cores),,256.79,278.18
+solo,40,bmw27,METAL,8,16,2,14.882,24.002,Apple M1 Pro (GPU - 16 cores),,278.18,292.79
+solo,41,bmw27,CPU,2,16,1,91.936,102.66,CPU,,292.79,350.63
+solo,42,bmw27,CPU,8,64,2,44.984,52.954,CPU,,350.63,357.41
+solo,43,classroom,CPU,4,16,0,44.31,48.65,CPU,,357.41,346.33
+solo,44,classroom,CPU,8,4,2,9.811,14.6,CPU,,346.33,336.66
+solo,45,classroom,CPU,4,4,1,14.608,19.659,CPU,,336.66,332.62
+solo,46,classroom,CPU,2,4,1,18.689,23.595,CPU,,332.62,323.43
+solo,47,bmw27,CPU,4,16,1,17.523,22.711,CPU,,323.43,311.0
+corun,48,bmw27,METAL,8,64,0,18.843,22.985,Apple M1 Pro (GPU - 16 cores),CPU8,311.0,315.69
+corun,49,bmw27,CPU,8,64,0,58.444,63.548,CPU,METAL,311.0,377.07
+corun,50,bmw27,METAL,8,64,1,15.736,21.274,Apple M1 Pro (GPU - 16 cores),CPU8,377.07,403.11
+corun,51,bmw27,CPU,8,64,1,50.459,55.455,CPU,METAL,377.07,422.09
+corun,52,bmw27,METAL,8,64,2,16.869,23.433,Apple M1 Pro (GPU - 16 cores),CPU8,422.09,450.32
+corun,53,bmw27,CPU,8,64,2,52.955,58.573,CPU,METAL,422.09,472.0
