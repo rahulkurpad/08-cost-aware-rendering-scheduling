@@ -1,7 +1,7 @@
 {
  "runs": 37320,
  "seeds": 100,
- "seconds": 2871.9,
+ "seconds": 9378.7,
  "python": "3.13.13",
  "numpy": "2.5.5",
  "platform": "macOS-26.7.5-arm64-arm-64bit-Mach-O",
@@ -111,7 +111,17 @@
   "rdb_lam_max": 100.0,
   "rdb_sigma0": 0.25,
   "rdb_lost_p": 0.95,
-  "rdb_k_factor": 1.0
+  "rdb_k_factor": 1.0,
+  "rdb_age_s": Infinity,
+  "rdb_guard_s": Infinity,
+  "overhead_cpu_s": 0.0,
+  "overhead_gpu_s": 0.0,
+  "cohost": false,
+  "interf_cpu": 1.0,
+  "interf_gpu": 1.0,
+  "budget_beta": 0.0,
+  "budget_policy": "reject"
  },
- "quick": false
+ "quick": false,
+ "note": "rows of MATCH, RDB-Cal, RDB-SG and RDB-SG-Cal that an over-broad LEGACY list added to this run were removed afterwards (scripts/run_experiments.py now lists the six aliases); the remaining rows equal the previous commit cell by cell"
 }

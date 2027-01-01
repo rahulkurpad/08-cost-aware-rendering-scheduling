@@ -1,0 +1,14 @@
+\begin{tabular}{lrrrrrrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{Uncalibrated} & \multicolumn{4}{c}{Overhead + interference} & \multicolumn{4}{c}{Stress} \\
+Policy & Cost/job & Dl. & P99 & Jobs/h & Cost/job & Dl. & P99 & Jobs/h & Cost/job & Dl. & P99 & Jobs/h \\
+\midrule
+FIFO / fastest & 0.525 & 0.504 & 239 & 33.3 & 0.590 & 0.333 & 341 & 31.5 & 0.661 & 0.199 & 522 & 29.0 \\
+EDF / fastest & 0.527 & 0.931 & 383 & 32.0 & 0.593 & 0.877 & 739 & 30.0 & 0.658 & 0.774 & 1228 & 27.9 \\
+EDF / cost-aware, tuned & 0.447 & 0.878 & 525 & 31.4 & 0.524 & 0.812 & 720 & 30.0 & 0.638 & 0.615 & 1025 & 27.6 \\
+MATCH, tuned & 0.472 & 0.874 & 536 & 33.5 & 0.531 & 0.738 & 900 & 31.3 & 0.586 & 0.632 & 1204 & 28.8 \\
+RDB (frozen) & 0.435 & 0.948 & 768 & 28.9 & 0.480 & 0.883 & 1132 & 26.7 & 0.550 & 0.610 & 1938 & 20.8 \\
+RDB-SG, tuned & 0.420 & 0.945 & 818 & 29.6 & 0.464 & 0.868 & 931 & 27.0 & 0.558 & 0.518 & 1173 & 22.6 \\
+RDB-SG-Cal & 0.420 & 0.945 & 818 & 29.6 & 0.467 & 0.865 & 933 & 27.0 & 0.543 & 0.570 & 1115 & 22.7 \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,25 @@
+\begin{tabular}{llrrr}
+\toprule
+Timing model & Comparison & $\Delta$cost (\%) & $\Delta$dl.\ (pp) & $\Delta$P99 (min) \\
+\midrule
+uncalibrated & RDB-SG $-$ EDF/cost-aware (tuned) & -5.9 [-6.8, -5.2] & +6.6 [+5.7, +7.5] & +293.0 [+263.5, +321.6] \\
+uncalibrated & RDB-SG $-$ EDF/fastest & -20.9 [-22.6, -19.3] & +1.4 [+0.9, +1.8] & +434.5 [+397.8, +468.8] \\
+uncalibrated & RDB-SG-Cal $-$ RDB-SG & +0.0 [+0.0, +0.0] & +0.0 [+0.0, +0.0] & +0.0 [+0.0, +0.0] \\
+\midrule
+overhead only & RDB-SG $-$ EDF/cost-aware (tuned) & -6.6 [-7.6, -5.6] & +6.7 [+5.7, +7.7] & +307.5 [+281.0, +334.9] \\
+overhead only & RDB-SG $-$ EDF/fastest & -20.1 [-21.6, -18.6] & +0.7 [+0.1, +1.3] & +429.7 [+394.9, +464.5] \\
+overhead only & RDB-SG-Cal $-$ RDB-SG & +0.0 [-0.6, +0.7] & +0.2 [-0.2, +0.6] & -18.2 [-31.9, -5.3] \\
+\midrule
+interference only & RDB-SG $-$ EDF/cost-aware (tuned) & -10.5 [-11.6, -9.5] & +5.9 [+4.5, +7.3] & +233.2 [+202.7, +262.7] \\
+interference only & RDB-SG $-$ EDF/fastest & -23.4 [-25.0, -21.9] & -0.1 [-1.6, +1.4] & +219.0 [+160.7, +278.7] \\
+interference only & RDB-SG-Cal $-$ RDB-SG & +0.4 [-0.3, +1.1] & +0.1 [-0.6, +0.7] & +2.5 [-12.2, +17.9] \\
+\midrule
+overhead + interference & RDB-SG $-$ EDF/cost-aware (tuned) & -11.5 [-12.7, -10.3] & +5.6 [+3.8, +7.2] & +211.1 [+177.5, +244.2] \\
+overhead + interference & RDB-SG $-$ EDF/fastest & -22.5 [-24.0, -21.0] & -1.0 [-2.9, +0.8] & +192.3 [+124.0, +255.7] \\
+overhead + interference & RDB-SG-Cal $-$ RDB-SG & +0.7 [-0.0, +1.5] & -0.3 [-1.0, +0.4] & +1.6 [-12.4, +14.5] \\
+\midrule
+10$\times$ overhead + interference & RDB-SG $-$ EDF/cost-aware (tuned) & -12.7 [-14.2, -11.3] & -9.6 [-13.7, -5.7] & +148.3 [+103.5, +194.1] \\
+10$\times$ overhead + interference & RDB-SG $-$ EDF/fastest & -15.5 [-17.1, -14.0] & -25.6 [-29.4, -21.8] & -54.3 [-135.5, +28.4] \\
+10$\times$ overhead + interference & RDB-SG-Cal $-$ RDB-SG & -2.8 [-3.9, -1.8] & +5.1 [+2.7, +7.7] & -57.9 [-74.0, -42.9] \\
+\bottomrule
+\end{tabular}

@@ -22,12 +22,16 @@ class Worker:
     downs: list = field(default_factory=list)
     cost: float = 0.0
     wasted_cost: float = 0.0
+    rem: float = 0.0
+    seg_t: float = 0.0
+    slow: float = 1.0
+    est_att: float = 0.0
 
 
 class Job:
     __slots__ = ("id", "user", "scene", "batch", "arrival", "work", "est_work", "deadline",
                  "lic", "eps", "attempts", "first_start", "finish", "final_service", "cost",
-                 "wasted")
+                 "wasted", "rejected", "deferred", "dl_infeasible", "bud_infeasible")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -35,6 +39,8 @@ class Job:
         self.attempts = 0
         self.cost = 0.0
         self.wasted = 0.0
+        self.rejected = False
+        self.deferred = False
         for k, v in kw.items():
             setattr(self, k, v)
 

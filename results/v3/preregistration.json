@@ -1,0 +1,50 @@
+{
+ "written": "2026-12-29, before scripts/tune_v3.py and scripts/run_v3.py were first run; no external registry, so the git history of this file and this record are the only evidence",
+ "amendment_1": {
+  "date": "2026-12-29, after the first tuning run and before any held-out run of any v3 policy",
+  "what": "RDB-SG's wait target was changed from 'fallback deadline a + A + r for late jobs only' to 'planning deadline min(d, a + A + r) while d is reachable, a + A + r after'. Grids, objectives, hypotheses, seeds and every baseline are unchanged.",
+  "why": "On the tuning seeds the first version's frozen choice (A = 16 h, G = 24 h, lambda0 = 1) had a mean P99 wait of 837 min against 803 min for RDB, and every configuration with A = 24 h was worse still: giving a late job a fallback deadline of A hours makes the risk price let it wait until close to that deadline. That version's grid and frozen file are kept in results/v3/superseded/. The new rule was checked on tuning seeds 5000-5007 only before re-tuning.",
+  "consequence": "The RDB-SG design was chosen after one look at tuning-seed results, so its tuning is less clean than the baselines', which were tuned once. The held-out seeds 20000-20099 were still unseen."
+ },
+ "seeds": {
+  "tuning": [5000, 5039],
+  "heldout_v3": [20000, 20099],
+  "note": "seeds 20000-20099 had never been simulated before the v3 held-out run; development probes for RDB-SG, MATCH and the budget guard used tuning seeds 5000-5003 only (5000-5007 for the probe behind amendment 1)"
+ },
+ "policies": {
+  "RDB": "frozen earlier revision (results/tuning/frozen.json), not retuned",
+  "RDB-SG-T": "RDB with aging to a wait target A and hard guard G; kappa and K from RDB, (A, G, lambda0) tuned here",
+  "RDB-SG-Cal-T": "RDB-SG-T parameters with calibration-aware runtime estimates; not tuned separately",
+  "EDF-COST-T": "EDF with the cost-aware rule, (tau, theta) tuned here",
+  "COST-T": "FIFO with the cost-aware rule, (tau, theta) tuned here",
+  "MATCH-T": "per-event assignment optimizer, (lambda0, kappa, K) tuned here",
+  "untuned": "FIFO, SJF, DEADLINE (EDF-fastest), FAIR, COST, EDF-COST at their earlier defaults"
+ },
+ "tuning_budget": "60 configurations x 40 tuning seeds for every tuned policy, the same as RDB's earlier grid",
+ "grids": {
+  "RDB-SG": {"rdb_age_s_h": [4, 8, 12, 16, 24], "rdb_guard_s_h": ["inf", 12, 18, 24], "rdb_lambda0": [1, 2, 4]},
+  "EDF-COST": {"cost_tau": [1.0, 1.1, 1.25, 1.5, 2.0, 3.0], "cost_theta": [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]},
+  "COST": "same grid as EDF-COST",
+  "MATCH": {"rdb_lambda0": [0.5, 1, 2, 4, 8], "rdb_kappa": [0.0, 0.05, 0.2, 0.5], "rdb_k_factor": [1, 2, 4]}
+ },
+ "objectives": {
+  "EDF-COST, COST, MATCH": "same as RDB's: maximize mean deadline success subject to mean spend ratio <= 0.90; ties within 0.002 to lower mean wait; if no configuration meets the spend constraint, the lowest spend ratio",
+  "RDB-SG": "minimize mean p99 wait subject to mean spend ratio <= 0.90 and mean deadline success >= RDB's tuning deadline success minus 0.010; ties within 1 minute to lower mean max wait; if none is feasible, the configuration with the highest deadline success"
+ },
+ "hypotheses": {
+  "H1_starvation": "On held-out seeds, RDB-SG-T has a lower p99 wait than RDB by at least 20% (paired mean), a lower max wait, and loses at most 1.0 point of deadline success (paired mean). Each part is reported as met or not met.",
+  "H2_baselines": "With comparable tuning, RDB-SG-T has lower cost per job than EDF-COST-T and MATCH-T with deadline success not lower; claimed only where both paired 95% intervals exclude zero in the stated direction.",
+  "H3_budget": "A budget level counts as binding for a policy if, against the same policy without a cap, deadline success drops by more than 1 point or more than 1% of jobs are rejected. At binding levels the guard keeps billed cost within 1% of the cap (cap_over_max <= 0.01) for every policy. Delay and degrade are compared with reject on rejection, deadline success, p99 wait and throughput; no direction is predicted.",
+  "H4_calibration": "Under the calibrated timing model (fixed overhead plus same-host interference), (a) the sign of RDB-SG-T minus EDF-COST-T in cost per job is unchanged from the uncalibrated model, and (b) calibration-aware planning (RDB-SG-Cal-T) raises deadline success over RDB-SG-T by at least 0.5 points. Each part is reported as met or not met."
+ },
+ "budget_grid": {"budget_beta": [1.1, 1.25, 1.5, 2.0], "budget_policy": ["reject", "delay", "degrade"], "policies": ["RDB-SG-T", "DEADLINE", "EDF-COST-T"]},
+ "calibration": {
+  "calibration_set": "results/real_renders/renders.csv (54 renders, earlier revision)",
+  "validation_set": "results/interference/renders.csv (new renders on the same laptop, never used to fit)",
+  "truths": ["plain", "overhead only", "interference only", "overhead + interference", "overhead x10 + interference (stress, not calibrated)"],
+  "topology": "cohost pairs CPU worker k with GPU worker k on one host; the uncalibrated model has separate machines"
+ },
+ "billing": "busy time (primary), lease windows of 15 min, 1 h and 4 h and always-on over the arrival window, all computed from the same runs",
+ "metrics": ["cost_per_job", "deadline_ok", "p99_wait", "max_wait", "starved (wait > 2 h)", "starved_4h", "under_wait", "over_wait", "jain_bsd", "throughput_jph", "reject_frac", "cap_ratio", "cap_over_max"],
+ "statistics": "paired bootstrap over seeds, 5000 resamples, 95% percentile intervals; no multiple-comparison correction"
+}

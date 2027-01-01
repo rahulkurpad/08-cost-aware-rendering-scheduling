@@ -42,3 +42,12 @@ Checked 2026-12-23. "Crossref" means `https://api.crossref.org/works/<DOI>`; the
 | whitt1993 | Crossref 10.1111/j.1937-5956.1993.tb00094.x | One author, POM 2(2), pp. 114-161 match. | Approximations for multi-server queues; cited for the M/G/c approximation used as a rough check. Record only. |
 | tirmazi2020 | Crossref 10.1145/3342195.3387517 | Eight authors, EuroSys 2020, pp. 1-14 match. | Public Borg 2019 trace study, as a source of real workload data that this study does not use. Record only. |
 | harchol2013 | Crossref 10.1017/cbo9781139226424 | One author, Cambridge University Press, 2013. | Pollaczek-Khinchine formula and M/G/1 results used in the analytic check. |
+
+## Re-check of subtitles, 2026-12-29
+
+The four entries above whose subtitles were "from my knowledge, not re-fetched" were re-read from `https://api.crossref.org/works/<DOI>` on 2026-12-29. Crossref's `subtitle` field matches the bib title in each case: zaharia2010 "a simple technique for achieving locality and fairness in cluster scheduling", isard2009 "fair scheduling for distributed computing clusters", reiss2012 "Google trace analysis", schroeder2006 "How scheduling can help". The record-only caveat for stuvel2023, cho2014, cai2023, woodgaines2015 and jackson2001 still stands: their full texts were not read.
+The two web references were re-fetched the same day: `https://creativecommons.org/publicdomain/zero/1.0/legalcode` returned HTTP 200 with the heading "CC0 1.0 Universal" (ccz), and `https://slurm.schedmd.com/licenses.html` returned HTTP 200 and still says jobs remain "pending until licenses become available" (slurmlicenses).
+
+## Added 2026-12-30
+
+| kiro | https://kiro.dev/, fetched 2026-12-30 | HTTP 200; page title "Kiro: Ship quality software"; the page describes Kiro agents that plan, build, review and verify engineering work. | The AI system named in the AI-use disclosure, cited because the IEEE Access submission guidelines (read 2026-12-30) ask for a citation to the AI system used. |

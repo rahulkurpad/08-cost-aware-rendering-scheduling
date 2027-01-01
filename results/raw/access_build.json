@@ -1,0 +1,23 @@
+{
+ "template": "ACCESS_latex_template_20260513",
+ "template_url": "https://ieeeaccess.ieee.org/wp-content/uploads/2026/05/ACCESS_latex_template_20260513-1-1.zip",
+ "template_zip_sha256": "60c7efc9db8ac9e8bdb31c550ad4e03cb6f258a878ececc0bc690b6203e45a67",
+ "image": "research-texlive:2026",
+ "source_date_epoch": 1798000000,
+ "pdf_sha256": "20e6e8d46a816c66b8148eb99d572de978f5d9c22d1d708b70688cdf9e6639c1",
+ "source_zip_sha256": "62b24711ba9cd8e3daeb6e981ae52fa70359e0a65c271e28018854146e043aab",
+ "pdf_bytes": 711756,
+ "source_zip_bytes": 1301468,
+ "pages": 24,
+ "fonts": 36,
+ "fonts_not_embedded": [],
+ "page_size": "576 x 782.929 pts",
+ "overfull_over_1pt": 0,
+ "empty_class_boxes_over_1pt": 51,
+ "builds_identical": true,
+ "zip_rebuild_identical": true,
+ "has_biography": true,
+ "has_ai_disclosure": true,
+ "under_40mb": true,
+ "source_files": 98
+}

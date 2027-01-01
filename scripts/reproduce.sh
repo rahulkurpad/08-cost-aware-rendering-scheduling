@@ -3,8 +3,10 @@
 #   scripts/reproduce.sh            full run: 100 seeds, all sweeps, PDF
 #   scripts/reproduce.sh --quick    smoke run: 8 seeds, all sweeps except the COST parameter ablation, scratch output
 #   scripts/reproduce.sh --refresh-data   also rebuild data/derived from a fresh download (results will differ)
-#   scripts/reproduce.sh --renders        also re-run the measured Blender renders (needs BLENDER, SCENES, DOWNLOADS; about 35 min)
-# The full run first tunes RDB on seeds 5000-5039 (results/tuning/frozen.json), then evaluates on seeds 0-99 and 10000-10099.
+#   scripts/reproduce.sh --renders        also re-run the measured Blender renders and the validation renders
+#                                         (needs BLENDER, SCENES, DOWNLOADS; about 35 + 60 min)
+# The full run first calibrates the timing model, tunes RDB-SG and the baselines and evaluates them on seeds 20000-20099
+# (results/v3), then tunes RDB on seeds 5000-5039 (results/tuning/frozen.json) and evaluates on seeds 0-99 and 10000-10099.
 # The full run also checks the simulator against queueing formulas (results/raw/sanity*.csv).
 # Environment: TECTONIC=/path/to/tectonic (0.17.x) for the PDF; PYTHON=python3.13.
 set -euo pipefail
@@ -52,9 +54,21 @@ if [ "$QUICK" = 1 ]; then
   "$VPY" scripts/run_experiments.py --seeds 8 --quick --out "$OUT/raw"
   "$VPY" scripts/sanity_check.py --seeds 4 --n 4000 --out "$OUT/raw"
   "$VPY" scripts/analyze.py --raw "$OUT/raw" --figdir "$OUT/figures" --gen "$OUT/generated"
+  "$VPY" scripts/run_v3.py --seeds 4 --out "$OUT/v3"
+  "$VPY" scripts/analyze_v3.py --runs "$OUT/v3/runs.csv" --gen "$OUT/generated" --figdir "$OUT/figures" --hyp "$OUT/v3/hypotheses.json" > /dev/null
   echo "quick output in $OUT (tracked files untouched)"
   exit 0
 fi
+
+# This revision: calibration from the earlier renders, preregistered tuning, held-out seeds 20000-20099.
+"$VPY" scripts/calibrate.py
+"$VPY" scripts/tune_v3.py > /dev/null
+"$VPY" scripts/run_v3.py
+if [ "$RENDERS" = 1 ]; then
+  "$VPY" scripts/interference_renders.py
+fi
+"$VPY" scripts/validate_calibration.py > /dev/null
+"$VPY" scripts/analyze_v3.py > /dev/null
 
 "$VPY" scripts/tune_rdb.py
 "$VPY" scripts/run_experiments.py --seeds 100
@@ -66,27 +80,4 @@ fi
 rm -f results/pilot/pilot_log.txt
 "$VPY" scripts/pilot.py > /dev/null
 
-TECT="${TECTONIC:-tectonic}"
-if command -v "$TECT" >/dev/null 2>&1; then
-  TECT_PATH="$(command -v "$TECT")"
-  export SOURCE_DATE_EPOCH=1798000000
-  (cd paper && "$TECT_PATH" paper.tex)
-  TECT_PATH="$TECT_PATH" "$VPY" - <<'PYEOF'
-import hashlib, json, os, re, subprocess
-p = "paper/paper.pdf"
-data = open(p, "rb").read()
-tp = os.environ["TECT_PATH"]
-v = subprocess.run([tp, "--version"], capture_output=True, text=True).stdout.strip()
-try:
-    import pymupdf
-    pages = len(pymupdf.open(p))
-except ImportError:
-    pages = None
-info = {"pdf_sha256": hashlib.sha256(data).hexdigest(), "pages": pages, "engine": v,
-        "tectonic_path": os.path.basename(tp), "source_date_epoch": int(os.environ["SOURCE_DATE_EPOCH"])}
-json.dump(info, open("results/raw/pdf_build.json", "w"), indent=1)
-print("pdf sha256", info["pdf_sha256"], "pages", pages)
-PYEOF
-else
-  echo "tectonic not found; set TECTONIC to build the PDF" >&2
-fi
+scripts/build_pdf.sh

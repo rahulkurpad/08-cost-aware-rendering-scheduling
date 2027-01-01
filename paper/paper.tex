@@ -8,6 +8,7 @@
 \usepackage{xcolor}
 \usepackage[hidelinks]{hyperref}
 \input{generated/macros.tex}
+\input{generated/macros_v3.tex}
 \graphicspath{{../results/figures/}}
 
 \begin{document}
@@ -22,7 +23,7 @@
 \maketitle
 
 \begin{abstract}
-A render farm decides which job runs next and on which machine, while machines differ in speed and price, fail, and share a limited pool of licenses. I simulate that decision on a 12-machine fleet whose speeds come from the public CC0 Blender Open Data benchmark; arrivals, deadlines, prices, failures and licenses are synthetic. A factorial of four queue orders and three machine rules shows that the order sets deadlines and the machine rule sets cost, and that a rule which waits for a cheaper machine loses deadlines because each job decides to wait without seeing the other jobs that decided the same. From that interaction I build RDB, a dispatcher that keeps a short plan of reservations on busy machines and prices each placement as its billed cost plus a multiplier, steered by spending, times its estimated miss probability. Tuned on 40 seeds and frozen, then run on \NSEEDS{} fresh seeds, RDB has the lowest cost per job of all 13 policies (\RDEADLINEcostperjob{}\% against earliest-deadline with the fastest machine, \REDFCOSTcostperjob{}\% against the best cost-aware rule) and the highest deadline success (\ARDBdeadlineok{} against \ADEADLINEdeadlineok{} and \AEDFCOSTdeadlineok{}). It pays with tails: its 99th-percentile wait is \ARDBpnineninewait{} minutes against \ADEADLINEpnineninewait{} for earliest-deadline. The saving shrinks with longer billing windows and is gone when an always-on fleet is billed in full, and the spending target does not bind. Fifty-four measured Blender renders on one laptop show fixed per-render overheads and scene-dependent speed ratios that the simulator's timing model leaves out.
+A render farm decides which job runs next and on which machine, while machines differ in speed and price, fail, and share a limited pool of licenses. I simulate that decision on a 12-machine fleet whose speeds come from the public CC0 Blender Open Data benchmark; arrivals, deadlines, prices, failures and licenses are synthetic. A factorial of four queue orders and three machine rules shows that the order sets deadlines, the machine rule sets cost, and a rule that waits for a cheaper machine loses deadlines because each job decides alone. From that I build RDB, which plans reservations on busy machines and prices each placement as billed cost plus a multiplier times its estimated miss probability. On \NSEEDS{} held-out seeds RDB has the lowest cost of 13 policies (\RDEADLINEcostperjob{}\% against earliest-deadline) and the highest deadline success, but the longest 99th-percentile wait, and its saving disappears under always-on billing. A second, preregistered held-out block adds a starvation guard, a hard budget cap, baselines tuned with the same budget including an assignment optimizer, and timing calibrated from measured Blender renders on one laptop. RDB stays cheapest with comparable tuning. The guard lowers the maximum wait but not the 99th-percentile wait; the cap holds the final bill to within \VBfinalmaxpct{}\% but overshoots early in a run; under tight caps earliest-deadline does better; calibration-aware planning gains nothing; and separate validation renders, all on one host, did not confirm the calibrated interference.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -42,6 +43,7 @@ To check the simulator's timing model against real rendering, I also rendered tw
 
 The contributions are:
 \begin{enumerate}
+\item A preregistered second held-out block (Section~\ref{sec:v3}) with a starvation guard, a hard budget cap with three admission rules, baselines tuned with the same budget as RDB, an assignment optimizer, and timing calibrated from measured renders and checked against separate validation renders; \VHnotmet{} of its \VHtests{} preregistered tests are not met.
 \item RDB, specified fully in Section~\ref{sec:rdb}, with a tuning split, a held-out evaluation against every baseline, seven ablations, three billing models, a 26-scenario robustness check and fleets of up to 48 machines (Section~\ref{sec:rdbres}).
 \item A $4\times3$ factorial of queue order and machine rule, with paired effects, interactions and main effects, which motivates the design (Section~\ref{sec:factorial}).
 \item Measured renders that test three assumptions of the timing model: proportional scaling with job size, one speed ratio per machine across scenes, and no interference between workers (Section~\ref{sec:renders}).
@@ -452,7 +454,7 @@ Table~\ref{tab:rdbbill} re-bills the held-out runs under lease windows of 15 min
 \end{table}
 
 \subsection{The spending target}
-Table~\ref{tab:rdbbud} varies the budget ratio $b$ on the held-out seeds. The spend ratio barely moves (\BudAspend{} at $b=\BudAb{}$, \BudEspend{} at $b=\BudEb{}$), while deadline success goes from \BudAdl{} to \BudEdl{} and mean wait from \BudAwait{} to \BudEwait{} minutes. The target never binds: at the frozen $b$ RDB spends below budget, so $\lambda$ rises towards its cap (mean final value \ARDBrdblambdaend{}). A lower $b$ drives $\lambda$ down and makes jobs wait, but RDB finds no cheaper schedule by waiting more, so it spends about the same. In this workload the controller is a deadline knob, not a budget guarantee, and an operator who needs a hard spending cap would need a different mechanism.
+Table~\ref{tab:rdbbud} varies the budget ratio $b$ on the held-out seeds. The spend ratio barely moves (\BudAspend{} at $b=\BudAb{}$, \BudEspend{} at $b=\BudEb{}$), while deadline success goes from \BudAdl{} to \BudEdl{} and mean wait from \BudAwait{} to \BudEwait{} minutes. The target never binds: at the frozen $b$ RDB spends below budget, so $\lambda$ rises towards its cap (mean final value \ARDBrdblambdaend{}). A lower $b$ drives $\lambda$ down and makes jobs wait, but RDB finds no cheaper schedule by waiting more, so it spends about the same. In this workload the controller is a deadline knob, not a budget guarantee. Section~\ref{sec:v3} adds a hard cap enforced by admission control.
 
 \begin{table}[t]
 \centering
@@ -530,14 +532,151 @@ The laptop was not idle. Other work was running, and the one-minute load average
 \label{fig:renders}
 \end{figure*}
 
-These three findings bear on RDB in a specific way. RDB's miss probability uses the estimated runtime, and a fixed overhead that the estimate ignores makes short GPU jobs later than planned; the online $\sigma$ absorbs some of that. Interference would make reservations on a shared host optimistic. I did not rerun the evaluation with a fixed overhead or interference in the model; that is the next step and is listed below.
+These three findings bear on RDB in a specific way. RDB's miss probability uses the estimated runtime, and a fixed overhead that the estimate ignores makes short GPU jobs later than planned; the online $\sigma$ absorbs some of that. Interference would make reservations on a shared host optimistic. Section~\ref{sec:v3} adds both effects to the simulator, calibrated from these renders, and checks them against a separate set of validation renders.
 
+\section{Starvation, Hard Budgets, Tuned Baselines and Calibrated Timing}
+\label{sec:v3}
+Sections~\ref{sec:rdbres} and~\ref{sec:renders} leave four problems open: RDB has the longest tails, its spending target never binds, it was the only tuned policy, and the measured renders contradict the simulator's timing model. This section changes the code for each and tests the changes on a third set of held-out seeds, 20000 to 20099, which no earlier run had used. Before any tuning or held-out run I wrote the seed sets, grids, objectives, hypotheses and thresholds into \texttt{results/v3/preregistration.json}. There is no external registry, so that file and its git history are the only record of what was fixed in advance. Development probes used tuning seeds 5000 to 5007 only. All of it is still simulation, apart from the renders, which ran on one laptop.
+
+\subsection{Changes to the dispatcher and the simulator}
+\label{sec:v3mech}
+\textbf{Starvation guard (RDB-SG).} RDB lets a job with a loose deadline wait as long as that deadline allows, and a job that can no longer meet its deadline only gets a machine nobody else wants. RDB-SG adds two constraints. A \emph{wait target} $A$: with $f_j=a_j+A+\hat W_j\min_w r_w$, each job is planned against $\min(d_j,f_j)$ while $d_j$ is still reachable and against $f_j$ once it is not, both for its place in the order and in its miss probability. A \emph{hard guard} $G$: a job that has waited $G$ seconds is planned first, outside the $K$ limit, on the worker with the earliest estimated finish regardless of cost. My first version applied $f_j$ to late jobs only. Its frozen choice on the tuning seeds had a 99th-percentile wait of \VZsuppnineninewait{} minutes against \VZrdbpnineninewait{} for RDB. I changed the rule after that one look at tuning results and before any held-out run, recorded the change as an amendment in the preregistration file, and kept the first grid in \texttt{results/v3/superseded/}. The amended rule froze at the same wait target and the same tuning 99th-percentile wait, so the change did not matter, but RDB-SG was still designed with one more look at tuning data than the baselines had.
+
+\textbf{Hard budget.} The budget ratio of Section~\ref{sec:rdb} is a target for a controller and never bound. The new budget is a cap that the simulator enforces for every policy. Each arriving job $j$ adds $\beta\,c_j$ to the cap, where $c_j$ is its cheapest estimated cost on any worker, so the cap is $\beta$ times the cheapest possible bill for the work submitted so far. A job is admitted only if the cost billed so far, the estimated cost of running attempts, the cheapest cost of every queued job and its own cheapest cost fit under the cap. Every estimate in that test is multiplied by $1+\gamma$, where $\gamma$ is the overrun of billed over estimated cost observed so far (a failed attempt counts as billed with no estimate), set to 0.10 until 20 attempts have ended. A start must keep the same reserve under the cap, and a scheduler whose preferred machine does not fit falls back to the cheapest affordable idle machine or waits. I compare three admission rules. \emph{Reject} turns the job away at arrival. \emph{Delay} holds it and admits it when the reserve allows. \emph{Degrade} rejects like reject, but a start on a machine dearer than the job's cheapest must also leave every other queued job its full allowance $\beta c_k$, so speed is bought only from surplus. When nothing is running, nothing more will arrive and no queued job fits, the remaining jobs are rejected. Each job records whether its deadline was reachable on an empty fleet and whether it was reachable within its own allowance; neither case occurred on the held-out seeds (the infeasible column of Table~\ref{tab:v3budget}). Under a cap, waits are over completed jobs, deadline success counts a rejected job as a miss, and cost per job divides by all submitted jobs.
+
+\textbf{Tuned baselines and an optimization baseline.} EDF and FIFO with the cost-aware rule (EDF-COST-T and COST-T) are each tuned over 60 settings of $(\tau,\theta)$, and MATCH over the same 60-point grid of $(\lambda_0,\kappa,k)$ that RDB had. All three use RDB's objective on the 40 tuning seeds: highest deadline success with a mean spend ratio of at most 0.90, ties to the lower mean wait, and the lowest spend ratio if no setting meets the constraint. RDB-SG is tuned over 60 settings of $(A,G,\lambda_0)$, with $\kappa$ and $k$ taken from RDB, to the lowest 99th-percentile wait subject to the spend constraint and a deadline success within one point of RDB's tuning value. MATCH is a per-event assignment optimizer over RDB's score. At every event the first $K$ jobs in EDF order are matched by a minimum-cost bipartite assignment to one slot per idle worker (start now) and one per busy worker (start when its attempt is expected to end), with a defer slot per job priced above every real slot; jobs that are already lost may not take a busy slot. It solves the one-slot-deep plan exactly where RDB fills a deeper plan greedily. It is not a full-horizon optimizer, and no stronger optimizer was tried.
+
+\textbf{Calibrated timing.} \texttt{scripts/calibrate.py} fits two effects from the 54 renders of Section~\ref{sec:renders} and nothing else. The fixed overhead per attempt is the median intercept of the two-point lines: \Calovcpu{}\,s over the six CPU cells and \Calovgpu{}\,s over the two Metal cells. The interference factors are the co-run over solo time ratios of the \texttt{bmw27} co-runs: \Califcpu{} for the CPU render and \Califgpu{} for the GPU render. The calibrated simulator adds the overhead to every attempt and, with co-hosting on, pairs CPU worker $k$ with GPU worker $k$ on one host (four pairs in the 12-machine fleet). While both are busy each runs slower by its factor, and remaining work is tracked so that a partner starting or stopping moves the finish time. RDB-SG-Cal has RDB-SG's parameters but adds the overhead and the expected slowdown to its runtime estimates. The model applies one laptop's numbers to the volunteer hosts by assumption, so it is a sensitivity analysis grounded in one machine, not a calibration of any farm. A stress setting multiplies the overhead by ten.
+
+\textbf{Validation renders.} To keep calibration and validation apart, I took \VVrenders{} new renders on the same laptop with the same pinned Blender and scenes (\texttt{scripts/interference\_renders.py}) and used them to fit nothing: solo references, two and three 4-thread CPU workers at once, the GPU with one or two CPU workers, the GPU with an 8-thread CPU worker on both scenes, and solo renders at a middle sample count. All workers ran on one host. This is several Blender workers on one machine, not a multi-machine measurement.
+
+\subsection{Tuning}
+Table~\ref{tab:v3tuning} gives the frozen choices. The spend constraint bound this time: \VZRDBSGfeasible{} of 60 RDB-SG settings, \VZEDFCOSTfeasible{} of the EDF-COST settings and none of the COST or MATCH settings met all constraints, so COST-T and MATCH-T are the settings with the lowest spend ratio. Table~\ref{tab:v3front} shows why the starvation guard could not do what I hoped. On the tuning seeds, a wait target of 4 hours cuts the 99th-percentile wait to \VFfourpnineninewait{} minutes but drops deadline success to \VFfourdl{}; deadline success climbs and the tail grows with $A$, and the first setting within a point of RDB's deadline success is $A=\VZRDBSGages{}$\,h, whose tail is no shorter than RDB's. The hard guard at 12 hours cuts the maximum wait but costs deadline success at every $A$. Under the preregistered objective, which protected deadline success, the tuner picked $A=\VZRDBSGages{}$\,h with no hard guard.
+
+\begin{table}[t]
+\centering
+\caption{Frozen parameters after tuning on seeds 5000 to 5039 with 60 settings per policy. Feasible counts settings that met the spend constraint (and, for RDB-SG, the deadline floor). P99 in minutes.}
+\label{tab:v3tuning}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/v3_tuning.tex}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{RDB-SG on the tuning seeds at $\lambda_0=1$: the wait target $A$ trades deadline success against the 99th-percentile and maximum wait (minutes). RDB's row is its frozen tuning result.}
+\label{tab:v3front}
+\scriptsize
+\adjustbox{max width=\columnwidth}{\input{generated/v3_sgfrontier.tex}}
+\end{table}
+
+\subsection{Held-out results without a cap}
+Tables~\ref{tab:v3main} and~\ref{tab:v3paired} give every policy on the \VNseeds{} new held-out seeds; Table~\ref{tab:v3hyp} lists the preregistered tests. The starvation guard did not meet its main target. Against RDB, RDB-SG changes the 99th-percentile wait by \VHonepnineninerel{}\% (interval \VHonepnineninerello{} to \VHonepnineninerelhi{}), the opposite direction from the preregistered cut of at least 20\%. It lowers the maximum wait by \VSRDBmaxwait{} minutes (\VSRDBmaxwaitlo{} to \VSRDBmaxwaithi{}), changes deadline success by \VSRDBdeadlineok{} points (\VSRDBdeadlineoklo{} to \VSRDBdeadlineokhi{}) and cost by \VSRDBcostperjob{}\%. Its 99th-percentile wait, \VARDBSGTpnineninewait{} minutes, is still the longest of all policies, against \VADEADLINEpnineninewait{} for EDF with the fastest machine. So the guard trims the very worst wait but leaves the long tail, and with the deadline floor in force a shorter tail is not available in this workload.
+
+\begin{table*}[t]
+\centering
+\caption{All policies on held-out seeds 20000 to 20099, no cap. Means over seeds; times in minutes. $>$2\,h and $>$4\,h are shares of jobs waiting longer; Under and Over are mean waits of under-share and over-share users; Jain is over per-user bounded slowdown; Util.\ is realized utilization over the arrival window.}
+\label{tab:v3main}
+\footnotesize
+\adjustbox{max width=\textwidth}{\input{generated/v3_main.tex}}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Paired differences on held-out seeds 20000 to 20099, mean and 95\% interval. Upper block: RDB-SG minus each policy. Lower block: effect of tuning the cost-aware rules, and MATCH against EDF.}
+\label{tab:v3paired}
+\footnotesize
+\adjustbox{max width=\textwidth}{\input{generated/v3_paired.tex}}
+\end{table*}
+
+\begin{table}[t]
+\centering
+\caption{Preregistered tests on held-out seeds 20000 to 20099. Estimates are paired means; outcomes use the thresholds fixed before the run.}
+\label{tab:v3hyp}
+\scriptsize
+\adjustbox{max width=\columnwidth}{\input{generated/v3_hypotheses.tex}}
+\end{table}
+
+Tuning the baselines did not help them. EDF with the tuned cost-aware rule is \VTEDFCOSTcostperjob{}\% in cost against its untuned default with \VTEDFCOSTdeadlineok{} points of deadline success, because the tuning seeds rewarded spending less. MATCH, the assignment optimizer, is cheaper than EDF with the fastest machine by \VMDEADLINEcostperjob{}\% but loses \VMDEADLINEdeadlineok{} points. With comparable tuning budgets, RDB-SG is cheaper than tuned EDF/cost-aware by \VSEDFCOSTTcostperjob{}\% (\VSEDFCOSTTcostperjoblo{} to \VSEDFCOSTTcostperjobhi{}) with \VSEDFCOSTTdeadlineok{} points more deadline success, and cheaper than tuned MATCH by \VSMATCHTcostperjob{}\% with \VSMATCHTdeadlineok{} points more. That is the pattern of the earlier held-out block, now on new seeds and against tuned competitors. It does not show RDB-SG is better than a well-designed optimizer: MATCH plans one slot deep, and each baseline was tuned to an objective written for RDB. The fairness and throughput costs remain: RDB-SG has Jain \VARDBSGTjainbsd{} against \VAFIFOjainbsd{} for FIFO, under-share users wait \VARDBSGTunderwait{} minutes against \VASJFunderwait{} under SJF, and it completes \VARDBSGTthroughputjph{} jobs per hour against \VADEADLINEthroughputjph{} for EDF with the fastest machine, at utilization \VARDBSGTutiluparr{}.
+
+Billing (Table~\ref{tab:v3bill}) repeats the earlier pattern on the new seeds: RDB-SG saves \VBRDBSGTcostperjob{}\% against FIFO under busy-time billing, \VBRDBSGTcostjobleasethreesixzerozero{}\% with 1-hour leases and \VBRDBSGTcostjobleaseonefourfourzerozero{}\% with 4-hour leases, and costs \VBRDBSGTcostjobwinonezerozero{}\% more under always-on billing over the arrival window.
+
+\begin{table}[t]
+\centering
+\caption{Change in cost per job from FIFO (\%) on held-out seeds 20000 to 20099, billed five ways from the same runs.}
+\label{tab:v3bill}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/v3_billing.tex}}
+\end{table}
+
+\subsection{Held-out results under a hard cap}
+Table~\ref{tab:v3budget} and Fig.~\ref{fig:v3budget} give the \VBbudgetruns{} capped runs. The cap binds in \VHthreebinding{} of \VHthreecells{} policy and setting cells (deadline success down more than one point or more than 1\% of jobs rejected), and in every cell except RDB-SG with reject or delay at $\beta=2$. Billed cost at the end of a run exceeded the cap in \VBfinalover{} of the \VBbudgetruns{} runs, by at most \VBfinalmaxpct{}\%: \VBfinaloverreject{} runs under reject, \VBfinaloverdelay{} under delay and \VBfinaloverdegrade{} under degrade, which spends up to the cap by design and is pushed over it by runtime noise. The preregistered test was stricter. It asked that billed cost never run more than 1\% over the cap at any point of a run, and it held in only \VHthreeheld{} of the \VHthreebinding{} binding cells: early in a run the cap is a few jobs' allowance, so one attempt that runs long overshoots it by up to \VBtransmaxpct{}\% (in \VBtransover{} runs by more than 1\%) before $\gamma$ has learned the overrun. The cap is therefore a hard limit on the period's bill to within about one percent, and not a guarantee at every instant.
+
+\begin{table*}[t]
+\centering
+\caption{Hard cap on held-out seeds 20000 to 20099. $\beta$ scales the cheapest-possible bill of submitted work. Dl.\ counts rejected jobs as misses; Rej.\ is the share rejected; P99 (minutes) and Jobs/h are over completed jobs; Spend/cap is the final bill over the final cap (mean); Overrun is the largest overshoot of the cap at any point of any run; Infeas.\ is the share of jobs whose deadline was unreachable within their own allowance.}
+\label{tab:v3budget}
+\footnotesize
+\input{generated/v3_budget.tex}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_v3_budget.pdf}
+\caption{Deadline success, share rejected and 99th-percentile wait against the cap multiplier $\beta$ for three policies and three admission rules (held-out seeds 20000 to 20099). Thin horizontal lines are the same policy without a cap.}
+\label{fig:v3budget}
+\end{figure*}
+
+RDB-SG is not the best policy under a tight cap (Table~\ref{tab:v3budpaired}). At $\beta=1.1$ with reject it has \VPrejectoneponeDEADLINEdeadlineok{} points less deadline success than EDF with the fastest machine and rejects \VPrejectoneponeDEADLINErejectfrac{} points more jobs. Probably its waiting for cheap machines keeps queued allowances reserved longer, so more arrivals fail admission; I did not test that explanation. From $\beta=1.5$ on it is ahead again: \VPrejectonepfiveDEADLINEdeadlineok{} points over EDF/fastest and \VPrejectonepfiveEDFCOSTTdeadlineok{} over tuned EDF/cost-aware under reject. Among admission rules, delay rejects more jobs than reject at $\beta=1.1$ for all three policies, and every one of its rejections happens when the run drains and the held jobs still do not fit; at larger $\beta$ the two are close. Admission is not a promise of service either: under reject at $\beta=1.1$, \VBendRDBSGTrejectonepone{} of RDB-SG's jobs were admitted and then rejected at the end because no machine they could afford remained, against \VBudRDBSGTrejectoneponerejectfrac{} rejected in total. Degrade almost never rejects, but it serves the queue on cheap machines and its 99th-percentile wait reaches \VBudRDBSGTdegradeoneponepnineninewait{} minutes for RDB-SG at $\beta=1.1$, with throughput down to \VBudRDBSGTdegradeoneponethroughputjph{} jobs per hour. An operator who wants to serve every job under a tight cap pays in waiting; one who wants deadlines pays in rejections. Neither rule dominates.
+
+\begin{table}[t]
+\centering
+\caption{RDB-SG minus two EDF baselines under the same cap, paired over held-out seeds 20000 to 20099; percentage points of deadline success and of jobs rejected.}
+\label{tab:v3budpaired}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/v3_budget_paired.tex}}
+\end{table}
+
+\subsection{Calibrated timing}
+Table~\ref{tab:v3calib} reruns the held-out seeds under five timing models: the uncalibrated one, overhead only, interference only, both, and both with ten times the overhead. Overhead plus interference raises every policy's cost and lowers its deadline success (RDB-SG: cost \VERDBSGCalTcost{}\%, deadline success \VERDBSGCalTdl{} points for its calibration-aware variant). The ordering of the cost results holds: RDB-SG stays cheaper than tuned EDF/cost-aware under every timing model, by \VDfullRDBSGTEDFCOSTTcostperjob{}\% with both effects, and preregistered test H4a is met. Its deadline lead over EDF with the fastest machine does not hold: \VDfullRDBSGTDEADLINEdeadlineok{} points (\VDfullRDBSGTDEADLINEdeadlineoklo{} to \VDfullRDBSGTDEADLINEdeadlineokhi{}) with both effects and \VDstressRDBSGTDEADLINEdeadlineok{} points under stress. Calibration-aware planning gained nothing at the calibrated values: RDB-SG-Cal minus RDB-SG is \VDfullRDBSGCalTRDBSGTdeadlineok{} points of deadline success (\VDfullRDBSGCalTRDBSGTdeadlineoklo{} to \VDfullRDBSGCalTRDBSGTdeadlineokhi{}), so H4b is not met. It helps only under the stress setting, by \VDstressRDBSGCalTRDBSGTdeadlineok{} points, where the overhead is large enough to change which machine is worth waiting for.
+
+\begin{table*}[t]
+\centering
+\caption{Held-out seeds 20000 to 20099 under three of the five timing models (all five are in \texttt{results/v3/runs.csv}). P99 in minutes.}
+\label{tab:v3calib}
+\footnotesize
+\adjustbox{max width=\textwidth}{\input{generated/v3_calib.tex}}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Paired differences under each timing model, held-out seeds 20000 to 20099, mean and 95\% interval.}
+\label{tab:v3calpaired}
+\footnotesize
+\adjustbox{max width=\textwidth}{\input{generated/v3_calib_paired.tex}}
+\end{table*}
+
+\textbf{The validation renders do not support the calibration.} Table~\ref{tab:v3val} compares the calibrated predictions with the \VVrenders{} validation renders. The host was busier than during the calibration session (one-minute load average \VVloadmin{} to \VVloadmax{}, median \VVloadmed{}), and three solo repeats of one setting differed by up to a factor of \VVsoloratiomax{}. That noise is larger than the effects being tested: the calibrated CPU slowdown is \Califcpupct{}\%, and the GPU slowdown \Califgpupct{}\%. The middle-sample predictions from the two-point overhead line are off by a median of \VVmidmed{}\% (largest \VVmidmax{}\%), against \VVmidproportionalmed{}\% for the proportional model with no overhead, so the overhead line does somewhat better than no overhead. The pairwise interference predictions are off by a median of \VVpairmed{}\% and point the wrong way in several cells: with \texttt{classroom}, the CPU worker ran faster beside the GPU than alone. Two and three 4-thread CPU workers, which the simulator treats as independent, ran between \VVmtwoxCPUfourbmwtwosevenCPUfour{} and \VVmthreexCPUfourbmwtwosevenCPUfour{} times their solo time on \texttt{bmw27}. On this host and under this load, the validation set can neither confirm the interference factors nor rule them out, so the calibrated runs above are a sensitivity check of plausible magnitudes, not a validated model.
+
+\begin{table}[t]
+\centering
+\caption{Validation renders (one host, three repeats): measured time relative to the same-session solo time against the calibrated prediction. mid: time at the middle sample count over time at the larger one. pair and multi: slowdown beside other workers. Range is over repeats.}
+\label{tab:v3val}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\adjustbox{max width=\columnwidth}{\input{generated/v3_validation.tex}}
+\end{table}
+
+\clearpage
 \section{Limits of the Study}
 \label{sec:limits}
 \begin{itemize}
 \item \textbf{It is a simulation, with no real trace.} No real farm, network or production trace was used, and every scheduling result, RDB's included, is simulated. Frames are independent jobs, with no scene loading, asset transfer, GPU memory limit, preemption or migration, and no spot-price dynamics. Benchmark scenes are public test scenes, not production shots.
-\item \textbf{The measured renders are small.} They are 54 renders of two scenes on one laptop, with four settings of one CPU and one GPU rather than different machines, on a host that was heavily loaded by other work. They show that the timing model leaves out fixed per-render overheads, scene-dependent speed ratios and same-host interference. They do not calibrate the model, and I did not rerun the evaluation with those effects added.
+\item \textbf{The measured renders are small.} They are 54 renders of two scenes on one laptop, with four settings of one CPU and one GPU rather than different machines, on a host that was heavily loaded by other work. They show that the timing model leaves out fixed per-render overheads, scene-dependent speed ratios and same-host interference. Section~\ref{sec:v3} calibrates an overhead and a CPU/GPU slowdown from them; the 108 validation renders, on the same loaded laptop, did not confirm the slowdown, and every worker in them ran on one host, so nothing here measures a multi-machine farm.
 \item \textbf{RDB was designed after seeing the characterization seeds.} Its tuning used separate seeds and its evaluation fresh ones, but its structure came from results on seeds 0 to \NSEEDSm{}, and three of its constants ($\sigma_0$, the lost-cause threshold, the $\lambda$ clip) were set by hand. The tuning grid had 60 points, and the spend constraint never bound. A new workload would need new tuning.
+\item \textbf{This revision's negative results.} The starvation guard did not shorten the 99th-percentile wait under the deadline floor I preregistered; the hard cap overshoots early in a run and ends up to \VBfinalmaxpct{}\% over; under tight caps RDB-SG loses deadline success to earliest-deadline; calibration-aware planning gained nothing at the calibrated values; and the validation renders did not confirm the interference factors. RDB-SG was redesigned once after a look at tuning results (recorded in the preregistration). The calibrated simulator applies one laptop's overhead and slowdown to volunteer hosts and pairs CPU and GPU workers by assumption.
 \item \textbf{RDB's weak points.} It has the longest tail waits and the lowest utilization of all policies, its saving shrinks under long billing windows and is gone under always-on billing, its spending target does not bind, and on the characterization scenarios its deadline lead over EDF with the fastest machine is not consistent. Its window-aware variant did not work.
 \item \textbf{The runtimes are volunteer benchmark times.} One benchmark run of one scene on one host stands in for a job, scaled by a synthetic size multiplier. Hardware generations and Blender versions (2.7x to 2.93) are mixed. A host profile is a submission, not a verified unique machine.
 \item \textbf{Some device backends are missing.} HIP, Metal and oneAPI devices and multi-GPU submissions are not in the fleet.
@@ -547,19 +686,20 @@ These three findings bear on RDB in a specific way. RDB's miss probability uses 
 \item \textbf{Nominal load is not realized load.} The load axis in the sweeps is nominal (Section~\ref{sec:util}).
 \item \textbf{Billing.} The main model bills busy time only, which favors COST. The window accounting is a sensitivity check on a finite run, with a fleet size I chose.
 \item \textbf{Retry noise.} A retry on the same worker repeats its duration.
-\item \textbf{The baselines are simple and untuned.} COST has two parameters and I looked at five settings; my default is not the best of them, and it scales poorly to larger fleets. FAIR has equal weights and one half-life. RDB was tuned and the baselines were not, which favours RDB; the COST sweep (Table~\ref{tab:costparams}) shows how much a tuned cost-aware rule could gain. Preemptive rules, work-stealing and optimization-based schedulers are not tested.
+\item \textbf{Baseline tuning.} In the second held-out block the cost-aware baselines and MATCH got the same 60-configuration tuning budget as RDB, against an objective written for RDB; MATCH plans one slot deep and is not a full-horizon optimizer. In the first held-out block the baselines were untuned.
+\item \textbf{The baselines in the first block are simple and untuned.} COST has two parameters and I looked at five settings; my default is not the best of them, and it scales poorly to larger fleets. FAIR has equal weights and one half-life. RDB was tuned and the baselines were not, which favours RDB; the COST sweep (Table~\ref{tab:costparams}) shows how much a tuned cost-aware rule could gain. Preemptive rules, work-stealing and optimization-based schedulers are not tested.
 \item \textbf{Finite horizon and fleet size.} Each 12-machine run has 1200 jobs and drains; results at nominal load 0.95 and 1.05 are about that finite run. The largest fleet has \FSmax{} machines.
 \item \textbf{Seeds and statistics.} Intervals are over 100 seeds per 12-machine scenario and \FSseeds{} for larger fleets; sweeps reuse seeds. I did not correct for the number of metrics looked at, so isolated intervals that exclude zero are weaker evidence than the consistent patterns across scenarios.
 \end{itemize}
 
 \section{Conclusion}
-On this synthetic workload over public render times, queue order and machine rule do different jobs. Order sets waiting and deadlines: size- and deadline-based ordering cut mean wait by 60 to 70\% and raised deadline success from about half to over 90\% at no change in cost, at the price of maximum waits about twice FIFO's. Machine rule sets cost: picking the cheapest idle machine changed cost by \FmainCHEAPcost{}\%, and the rule that waits for a cheaper machine changed it by \FmainCOSTcost{}\% of the busy-time bill, mostly by sending jobs to fast machines, while adding wait and losing deadline success. That saving vanishes when an always-on fleet is billed in full over a common window, and it scales badly to larger fleets in my model. Fair share did what it promises: it protected under-share users and delayed over-share users, and it had longer 95th and 99th percentile waits and maxima than FIFO. The factorial also showed why waiting for a cheaper machine loses deadlines: each job decides alone. RDB plans placements with reservations and prices the estimated miss probability. On held-out seeds it was the cheapest of 13 policies (\RDEADLINEcostperjob{}\% against EDF with the fastest machine, \REDFCOSTcostperjob{}\% against EDF with the cost-aware rule) with the highest deadline success, and it kept that on 48 machines, where the cost-aware rule had degraded. Reservations and the probabilistic miss test carry most of that; the spending controller is a deadline knob rather than a budget guarantee. RDB has the longest tail waits and the lowest utilization, and its saving is for use-based billing only. Measured renders on one laptop show that the timing model omits fixed per-render overheads and same-host interference, which would make RDB's plans optimistic for short GPU jobs and shared hosts. If a farm bills by use, RDB is worth testing with a tail guard added; I have not tested any claim on a real farm.
+On this synthetic workload over public render times, queue order and machine rule do different jobs. Order sets waiting and deadlines: size- and deadline-based ordering cut mean wait by 60 to 70\% and raised deadline success from about half to over 90\% at no change in cost, at the price of maximum waits about twice FIFO's. Machine rule sets cost: picking the cheapest idle machine changed cost by \FmainCHEAPcost{}\%, and the rule that waits for a cheaper machine changed it by \FmainCOSTcost{}\% of the busy-time bill, mostly by sending jobs to fast machines, while adding wait and losing deadline success. That saving vanishes when an always-on fleet is billed in full over a common window, and it scales badly to larger fleets in my model. Fair share did what it promises: it protected under-share users and delayed over-share users, and it had longer 95th and 99th percentile waits and maxima than FIFO. The factorial also showed why waiting for a cheaper machine loses deadlines: each job decides alone. RDB plans placements with reservations and prices the estimated miss probability. On held-out seeds it was the cheapest of 13 policies (\RDEADLINEcostperjob{}\% against EDF with the fastest machine, \REDFCOSTcostperjob{}\% against EDF with the cost-aware rule) with the highest deadline success, and it kept that on 48 machines, where the cost-aware rule had degraded. Reservations and the probabilistic miss test carry most of that; the spending controller is a deadline knob rather than a budget guarantee. RDB has the longest tail waits and the lowest utilization, and its saving is for use-based billing only. Measured renders on one laptop show that the timing model omits fixed per-render overheads and same-host interference, which would make RDB's plans optimistic for short GPU jobs and shared hosts. In the second, preregistered held-out block, a wait target trimmed RDB's maximum wait but could not shorten its 99th-percentile wait without giving up deadline success, a hard cap bound and held the bill to within about one percent, tight caps favoured earliest-deadline over RDB, and calibrated overheads and interference kept RDB's cost lead but removed its deadline lead over earliest-deadline. If a farm bills by use, RDB is worth testing; I have not tested any claim on a real farm, and the renders behind the calibration came from one laptop.
 
 \section*{Data and Code Availability}
-Code, tests, derived host profiles, raw per-run results, figures, the paper source and a verification log for each reference are in the public artifact repository under \texttt{studies/08-cost-aware-rendering-scheduling}. The 1.9\,GB raw snapshot is not stored. \texttt{scripts/reproduce.sh --refresh-data} downloads the current snapshot and prints its SHA-256; the served file changes daily, so the hash in the data card identifies the one I used. The RDB tuning grid and frozen parameters are in \texttt{results/tuning/}, and the measured render times, machine description and input hashes in \texttt{results/real\_renders/}; Blender and the scene files are not stored, and \texttt{scripts/reproduce.sh --renders} reruns the renders once they are downloaded. The pilot log is in \texttt{results/pilot/}, the analytic check in \texttt{scripts/sanity\_check.py}, and the data card and licence notes in \texttt{data/DATA\_CARD.md} and \texttt{data/LICENSES.md}.
+Code, tests, derived host profiles, raw per-run results, figures, the paper source and a verification log for each reference will be released in the artifact repository \texttt{github.com/rahulkurpad/research-artifacts} under \texttt{studies/08-cost-aware-rendering-scheduling}; at the time of writing that public repository does not yet hold the study. The 1.9\,GB raw snapshot is not stored. \texttt{scripts/reproduce.sh --refresh-data} downloads the current snapshot and prints its SHA-256; the served file changes daily, so the hash in the data card identifies the one I used. The RDB tuning grid and frozen parameters are in \texttt{results/tuning/}; the preregistration, the tuning grids and frozen parameters of the second held-out block, the superseded first RDB-SG grid and every run of that block are in \texttt{results/v3/}, the calibration and its validation in \texttt{results/calibration/}, and the validation render times in \texttt{results/interference/}; and the measured render times, machine description and input hashes in \texttt{results/real\_renders/}; Blender and the scene files are not stored, and \texttt{scripts/reproduce.sh --renders} reruns the renders once they are downloaded. The pilot log is in \texttt{results/pilot/}, the analytic check in \texttt{scripts/sanity\_check.py}, and the data card and licence notes in \texttt{data/DATA\_CARD.md} and \texttt{data/LICENSES.md}.
 
 \section*{Acknowledgments}
-I used AI assistants (Kiro and the language models it selected, which I did not record per session) as follows. They wrote or edited most of the simulator code, the test suite, the analysis scripts and the figure code; in this revision an assistant also proposed the RDB design from the factorial results, implemented it and its tests, ran the tuning, the held-out evaluation and the measured renders, and drafted the new sections. They drafted and edited text in all sections, including the abstract, related work, results and limits, and helped look up and format references. I specified the study design and parameters of the earlier revision, set the requirement for a separate tuning split and held-out seeds, checked the numbers in the text against the generated tables, verified each reference record, reviewed the manuscript, and am responsible for its content. The assistants are not authors. No human subjects or personal data were involved.
+I used AI assistants (Kiro \cite{kiro} and the language models it selected, which I did not record per session) as follows. They wrote or edited most of the simulator code, the test suite, the analysis scripts and the figure code; in the previous revision an assistant also proposed the RDB design from the factorial results, implemented it and its tests, ran the tuning, the held-out evaluation and the measured renders, and drafted the new sections; in this revision an assistant implemented the starvation guard, the hard budget, MATCH and the calibrated timing model with their tests, wrote the preregistration, ran the tuning, the second held-out block and the validation renders, and drafted Section~\ref{sec:v3}. They drafted and edited text in all sections, including the abstract, related work, results and limits, and helped look up and format references. I specified the study design and parameters of the earlier revision, set the requirement for a separate tuning split and held-out seeds, checked the numbers in the text against the generated tables, verified each reference record, reviewed the manuscript, and am responsible for its content. The assistants are not authors. No human subjects or personal data were involved.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

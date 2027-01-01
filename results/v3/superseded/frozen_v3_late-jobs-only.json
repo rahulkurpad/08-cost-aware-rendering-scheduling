@@ -1,0 +1,87 @@
+{
+ "params": {
+  "RDB-SG": {
+   "rdb_age_s": 57600.0,
+   "rdb_guard_s": 86400.0,
+   "rdb_lambda0": 1.0
+  },
+  "EDF-COST": {
+   "cost_tau": 1.25,
+   "cost_theta": 0.25
+  },
+  "COST": {
+   "cost_tau": 1.0,
+   "cost_theta": 0.0
+  },
+  "MATCH": {
+   "rdb_lambda0": 0.5,
+   "rdb_kappa": 0.5,
+   "rdb_k_factor": 2.0
+  }
+ },
+ "info": {
+  "RDB-SG": {
+   "configs": 60,
+   "feasible": 12,
+   "tuning_metrics": {
+    "deadline_ok": 0.9467083333333333,
+    "spend_ratio": 0.8349043134127705,
+    "cost_per_job": 0.42221114550698147,
+    "mean_wait": 3940.6548699159116,
+    "p99_wait": 50209.7718290237,
+    "max_wait": 80217.47811273453,
+    "starved": 0.10739583333333332
+   }
+  },
+  "EDF-COST": {
+   "configs": 60,
+   "feasible": 7,
+   "tuning_metrics": {
+    "deadline_ok": 0.8879791666666665,
+    "spend_ratio": 0.8959264356420563,
+    "cost_per_job": 0.45286528556999406,
+    "mean_wait": 3832.281002992861,
+    "p99_wait": 30402.631654656765,
+    "max_wait": 68617.34403621571,
+    "starved": 0.13570833333333335
+   }
+  },
+  "COST": {
+   "configs": 60,
+   "feasible": 0,
+   "tuning_metrics": {
+    "deadline_ok": 0.4389791666666666,
+    "spend_ratio": 0.9288572719312608,
+    "cost_per_job": 0.46835351424678595,
+    "mean_wait": 5178.110939514417,
+    "p99_wait": 18102.61590636348,
+    "max_wait": 27890.881725399893,
+    "starved": 0.2605833333333333
+   }
+  },
+  "MATCH": {
+   "configs": 60,
+   "feasible": 0,
+   "tuning_metrics": {
+    "deadline_ok": 0.8605833333333333,
+    "spend_ratio": 0.9375666686714439,
+    "cost_per_job": 0.47053690082458094,
+    "mean_wait": 2692.8419921790414,
+    "p99_wait": 32743.96326348856,
+    "max_wait": 55402.96544933175,
+    "starved": 0.07139583333333333
+   }
+  }
+ },
+ "tuning_seeds": [
+  5000,
+  5039
+ ],
+ "rdb_tuning_deadline_ok": 0.9523541666666666,
+ "objectives": {
+  "EDF-COST, COST, MATCH": "same as RDB's: maximize mean deadline success subject to mean spend ratio <= 0.90; ties within 0.002 to lower mean wait; if no configuration meets the spend constraint, the lowest spend ratio",
+  "RDB-SG": "minimize mean p99 wait subject to mean spend ratio <= 0.90 and mean deadline success >= RDB's tuning deadline success minus 0.010; ties within 1 minute to lower mean max wait; if none is feasible, the configuration with the highest deadline success"
+ },
+ "seconds": 2266.6,
+ "runs": 9600
+}

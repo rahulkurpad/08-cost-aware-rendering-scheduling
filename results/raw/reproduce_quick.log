@@ -1,0 +1,22 @@
+Wed Dec 30 20:18:14 UTC 2026
+868f14bbd07a006c4e47dcb927611ddf9b292b9bfc577c8297124232d44f8ad3  data/derived/host_profiles.csv
+2443a55df5255ac070d16a3bba5aa0372e751c5cd85ac991e6b6757b157ce423  data/derived/scene_reference.csv
+558c259d7e33ec9ec1be2dfc5a7b330a121af03b02bf6b01c5432a1d03e7abd2  data/derived/v4_spm_by_class.csv
+........................................................................ [ 48%]
+........................................................................ [ 96%]
+.....                                                                    [100%]
+149 passed in 7.58s
+3136 runs in 221s
+case,c,rho,n_seeds,rho_hat,util,sim_wait_s,sim_lo,sim_hi,theory_wait_s,ratio,ratio_lo,ratio_hi
+M/G/1 FIFO,1,0.5,4,0.501,0.501,2487.8,2191.2,2693.0,2453.3,1.013,0.905,1.095
+M/G/1 FIFO,1,0.8,4,0.801,0.801,9399.0,8040.2,11032.8,9873.9,0.948,0.842,1.077
+M/G/1 SJF,1,0.5,4,0.501,0.501,1663.1,1523.9,1784.0,1631.3,1.019,0.942,1.091
+M/G/1 SJF,1,0.8,4,0.801,0.801,3694.1,3435.8,3971.3,3795.2,0.972,0.921,1.027
+M/G/4 FIFO,4,0.5,4,0.501,0.500,196.2,165.1,227.2,225.4,0.873,0.732,0.985
+M/G/4 FIFO,4,0.8,4,0.801,0.797,1807.3,1375.0,2183.6,1958.9,0.911,0.806,1.017
+
+done 8 seeds
+304 runs in 28s
+quick output in <scratch> (tracked files untouched)
+exit 0
+Wed Dec 30 20:22:51 UTC 2026

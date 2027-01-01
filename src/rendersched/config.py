@@ -46,6 +46,18 @@ class Config:
     rdb_sigma0: float = 0.25
     rdb_lost_p: float = 0.95
     rdb_k_factor: float = 2.0
+    # starvation guard (RDB-SG only): wait target for late jobs and hard maximum-wait guard, seconds; inf = off
+    rdb_age_s: float = float("inf")
+    rdb_guard_s: float = float("inf")
+    # calibrated timing (all off by default): fixed seconds per attempt and same-host slowdown factors
+    overhead_cpu_s: float = 0.0
+    overhead_gpu_s: float = 0.0
+    cohost: bool = False
+    interf_cpu: float = 1.0
+    interf_gpu: float = 1.0
+    # hard budget: cap = beta * sum over arrived jobs of the cheapest estimated cost; 0 = off
+    budget_beta: float = 0.0
+    budget_policy: str = "reject"
 
     def price_s(self, cls):
         p = dict(self.price_per_hour)[cls]

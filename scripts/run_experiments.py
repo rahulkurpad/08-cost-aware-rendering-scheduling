@@ -15,9 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from rendersched.config import Config
 from rendersched.metrics import run_one
-from rendersched.schedulers import EXTRA_GRID, RDB_NAMES, SCHEDULERS
+from rendersched.schedulers import ALIASES, EXTRA_GRID, RDB_NAMES, SCHEDULERS
 
-LEGACY = [k for k in SCHEDULERS if k not in EXTRA_GRID and k not in RDB_NAMES]
+LEGACY = list(ALIASES)
 NEW = ["RDB", "EDF-COST"]
 GRID_SWEEPS = {"baseline", "deadline_mult", "deadline_mode", "gpu_price_mult"}
 FLEET_SCALES = [2, 4]

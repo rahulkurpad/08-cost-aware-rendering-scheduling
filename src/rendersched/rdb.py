@@ -32,9 +32,35 @@ At every scheduling event RDB rebuilds a short plan:
    bill does not depend on the schedule.
 
 The ablation switches (reserve, risk, order, sigma_online) remove one component each.
+
+Starvation guard (RDB-SG; parameters cfg.rdb_age_s = A and cfg.rdb_guard_s = G, fixed by the
+preregistered tuning in scripts/tune_v3.py):
+5. Maximum-wait target. With f_j = a_j + A + (runtime on the fastest up worker), every job is
+   planned against min(d_j, f_j) while d_j is reachable and against f_j once it is not; that
+   planning deadline sets both its place in the EDF order and its miss probability. A job with a
+   loose deadline therefore cannot be deferred past its wait target to save cost, and a late job is
+   not put last. (A first version used f_j only for late jobs; on the tuning seeds it raised the
+   99th-percentile wait, see results/v3/superseded/.)
+6. Hard guard. A job that has waited G seconds is protected: protected jobs are planned first,
+   oldest first, outside the K limit; each takes the worker with the earliest estimated finish,
+   ignoring cost and lambda, and reserves it if it is busy. G = inf turns the guard off.
+
+Calibration-aware planning (cal=True, RDB-SG-Cal): estimated runtimes add the calibrated fixed
+overhead and the same-host slowdown when the partner worker is busy or promised in the plan.
+
+Hard budget (cfg.budget_beta > 0, see sim.py): placements that would break the budget reserve are
+skipped; a job with no affordable placement waits.
+
+MATCH is a per-event assignment optimizer over the same score: at every event the first K jobs in
+EDF order are matched by a minimum-cost bipartite assignment (Hungarian method) to slots, one per
+idle worker (start now) and one per busy worker (start at the estimated end of its attempt), with a
+defer slot per job priced above any real slot. Jobs matched to idle workers start; the others wait
+for the next event. Lost causes may not take a busy-worker slot. It solves the one-slot-deep plan
+exactly where RDB fills a deeper plan greedily; it is a baseline, not a full-horizon optimizer.
 """
 import math
 
+import numpy as np
 
 
 def lease_extra(w, s, e, W, state):
@@ -67,8 +93,9 @@ def lease_cost_seconds(spans, W):
 
 class RDB:
     def __init__(self, billing="busy", reserve=True, risk=True, order="EDF", sigma_online=True,
-                 controller=True, name="RDB"):
+                 controller=True, guard=False, cal=False, name="RDB"):
         self.billing, self.reserve, self.risk = billing, reserve, risk
+        self.guard, self.cal = guard, cal
         self.order_name, self.sigma_online, self.controller = order, sigma_online, controller
         self.name = name
         self.lam = None
@@ -142,6 +169,42 @@ class RDB:
         z = (math.log(slack) - math.log(max(s - now + r, 1e-9))) / sig
         return 0.5 * math.erfc(z / math.sqrt(2.0))
 
+    def _rt(self, sim, job, w, promised=()):
+        r = job.est_work * w.rel
+        if self.cal:
+            p = sim.partner.get(w.idx)
+            busy = p is not None and (sim.workers[p].job is not None or p in promised)
+            r = sim.overhead(w) + r * sim.slow_factor(w, busy)
+        return r
+
+    def _busy_end(self, sim, w):
+        if self.cal:
+            return w.start + sim.overhead(w) + w.job.est_work * w.rel * w.slow
+        return w.start + w.job.est_work * w.rel
+
+    def _order(self, sim, now):
+        from .schedulers import order_edf, order_fifo
+        if self.order_name != "EDF":
+            return order_fifo(sim, now)
+        if not (self.guard and math.isfinite(sim.cfg.rdb_age_s)):
+            return order_edf(sim, now)
+        ups = [w.rel for w in sim.workers if w.up]
+        best = min(ups) if ups else 1.0
+        return sorted(sim.queue, key=lambda j: (self._target(sim, j, now, best), j.id))
+
+    def _target(self, sim, job, now, best):
+        """Planning deadline. RDB: d_j. RDB-SG, with wait target A and f_j = a_j + A + (runtime on the
+        fastest up worker): min(d_j, f_j) while d_j is still reachable, so no job plans to wait longer
+        than A however loose its deadline; f_j once d_j is out of reach, so a late job keeps a deadline
+        of its own instead of taking only machines nobody else wants."""
+        d = job.deadline
+        if self.guard and math.isfinite(sim.cfg.rdb_age_s):
+            f = job.arrival + sim.cfg.rdb_age_s + job.est_work * best
+            if now + job.est_work * best > d:
+                return max(d, f)
+            return min(d, f)
+        return d
+
     def assign(self, sim, now, idle):
         cfg = sim.cfg
         self._init(cfg)
@@ -154,48 +217,77 @@ class RDB:
             if w.job is None:
                 avail[w.idx] = now
             else:
-                avail[w.idx] = max(now, w.start + w.job.est_work * w.rel) if self.reserve else now
+                avail[w.idx] = max(now, self._busy_end(sim, w)) if self.reserve else now
         plan_lease = {}
         if self.billing == "window":
             for w in ups:
                 plan_lease[w.idx] = self._lease_state(w, cfg.lease_s)
         promised = set()
         sig = self.sigma(cfg)
-        from .schedulers import order_edf, order_fifo
-        queue = order_edf(sim, now) if self.order_name == "EDF" else order_fifo(sim, now)
+        queue = self._order(sim, now)
+        G = cfg.rdb_guard_s if self.guard else math.inf
+        nprot = 0
+        if math.isfinite(G):
+            prot = sorted((j for j in queue if now - j.arrival >= G), key=lambda j: (j.arrival, j.id))
+            if prot:
+                ids = {j.id for j in prot}
+                queue = prot + [j for j in queue if j.id not in ids]
+                nprot = len(prot)
         K = max(1, int(cfg.rdb_k_factor * len(ups)))
         planned = 0
         seats = sim.seats_free
-        for job in queue:
-            if planned >= K or not (idle_set - promised):
+        bud = sim.budget_on
+        fastest = min(w.rel for w in ups)
+        for pos, job in enumerate(queue):
+            protected = pos < nprot
+            if not (idle_set - promised) or (planned >= K and not protected):
                 break
             if job.lic and seats <= 0:
                 continue
             planned += 1
+            if protected:
+                cands = [w for w in ups if not bud or sim.fits(job, w, now)]
+                if not cands:
+                    continue
+                best = min(cands, key=lambda w: (avail[w.idx] + self._rt(sim, job, w, promised), w.idx))
+                if best.idx in idle_set and best.idx not in promised and avail[best.idx] <= now:
+                    self._start(sim, job, best, now, idle, idle_set, promised, avail, plan_lease, cfg)
+                    seats -= job.lic
+                else:
+                    avail[best.idx] += self._rt(sim, job, best, promised)
+                    promised.add(best.idx)
+                continue
             best, best_key, pmin = None, None, 1.0
+            dl = self._target(sim, job, now, fastest) if self.guard else job.deadline
             for w in ups:
                 s = avail[w.idx]
-                r = job.est_work * w.rel
+                r = self._rt(sim, job, w, promised)
                 if self.risk:
-                    p = self._pmiss(now, s, r, job.deadline, sig)
+                    p = self._pmiss(now, s, r, dl, sig)
                 else:
-                    p = 0.0 if s + r <= job.deadline else 1.0
+                    p = 0.0 if s + r <= dl else 1.0
                 pmin = min(pmin, p)
+                if bud and not sim.fits(job, w, now):
+                    continue
                 key = (round(self._mcost(w, s, r, cfg, plan_lease) + self.lam * p, 6), s, s + r, w.idx)
                 if best_key is None or key < best_key:
                     best, best_key = w, key
             if pmin > cfg.rdb_lost_p:
-                free = [w for w in ups if w.idx in idle_set and w.idx not in promised]
+                free = [w for w in ups if w.idx in idle_set and w.idx not in promised
+                        and (not bud or sim.fits(job, w, now))]
                 if free:
-                    w = min(free, key=lambda w: (self._mcost(w, now, job.est_work * w.rel, cfg, plan_lease), w.idx))
+                    w = min(free, key=lambda w: (self._mcost(w, now, self._rt(sim, job, w, promised), cfg, plan_lease),
+                                                 w.idx))
                     self._start(sim, job, w, now, idle, idle_set, promised, avail, plan_lease, cfg)
                     seats -= job.lic
+                continue
+            if best is None:
                 continue
             if best.idx in idle_set and best.idx not in promised and avail[best.idx] <= now:
                 self._start(sim, job, best, now, idle, idle_set, promised, avail, plan_lease, cfg)
                 seats -= job.lic
             elif self.reserve:
-                r = job.est_work * best.rel
+                r = self._rt(sim, job, best, promised)
                 if self.billing == "window":
                     s = avail[best.idx]
                     st = plan_lease.get(best.idx)
@@ -209,7 +301,7 @@ class RDB:
                 promised.add(best.idx)
 
     def _start(self, sim, job, w, now, idle, idle_set, promised, avail, plan_lease, cfg):
-        r = job.est_work * w.rel
+        r = self._rt(sim, job, w, promised)
         if self.billing == "window":
             st = plan_lease.get(w.idx)
             if st is None or now >= st[1]:
@@ -224,6 +316,75 @@ class RDB:
         sim.start(job, w, now)
 
 
+def assign_min(C):
+    """Minimum-cost assignment of every row of C (n x m, n <= m) to a distinct column; returns the
+    column of each row (SciPy's linear_sum_assignment, checked against brute force in the tests)."""
+    from scipy.optimize import linear_sum_assignment
+    C = np.asarray(C, float)
+    assert C.shape[0] <= C.shape[1]
+    rows, cols = linear_sum_assignment(C)
+    out = np.full(C.shape[0], -1)
+    out[rows] = cols
+    return out
+
+
+class Match(RDB):
+    BIG = 1e9
+
+    def assign(self, sim, now, idle):
+        cfg = sim.cfg
+        self._init(cfg)
+        from .schedulers import order_edf
+        ups = [w for w in sim.workers if w.up]
+        if not ups or not idle:
+            return
+        busy = [w for w in ups if w.job is not None]
+        sig = self.sigma(cfg)
+        K = max(1, int(cfg.rdb_k_factor * len(ups)))
+        seats = sim.seats_free
+        cands = []
+        for job in order_edf(sim, now):
+            if len(cands) >= K:
+                break
+            if job.lic:
+                if seats <= 0:
+                    continue
+                seats -= 1
+            cands.append(job)
+        if not cands:
+            return
+        n, m, nb = len(cands), len(idle), len(busy)
+        # columns: idle workers (start now), busy workers (one reservation each, start at the
+        # estimated end of the running attempt), one "defer" column per job
+        C = np.full((n, m + nb + n), self.BIG)
+        bud = sim.budget_on
+        cols_w = [(w, now) for w in idle] + [(w, max(now, w.start + w.job.est_work * w.rel)) for w in busy]
+        for i, job in enumerate(cands):
+            row, pmin = [], 1.0
+            for c, (w, s) in enumerate(cols_w):
+                r = job.est_work * w.rel
+                p = self._pmiss(now, s, r, job.deadline, sig)
+                pmin = min(pmin, p)
+                if not bud or sim.fits(job, w, now):
+                    row.append((c, w.price_s * r + self.lam * p))
+            lost = pmin > cfg.rdb_lost_p
+            for c, v in row:
+                if c < m or not lost:
+                    C[i, c] = v
+            C[i, m + nb + i] = self.BIG / 2
+        cols = assign_min(C)
+        for i, job in enumerate(cands):
+            c = cols[i]
+            if c < m and C[i, c] < self.BIG:
+                w = idle[c]
+                # under a budget, an earlier start in this event may have used the headroom
+                if w.job is None and (not bud or sim.fits(job, w, now)):
+                    sim.start(job, w, now)
+        idle[:] = [w for w in idle if w.job is None]
+
+
+V1 = ("RDB", "RDB-W", "RDB-A", "RDB-noRes", "RDB-noRisk", "RDB-fixLam", "RDB-FIFO", "RDB-noSigma")
+
 VARIANTS = {
     "RDB": dict(),
     "RDB-W": dict(billing="window"),
@@ -233,8 +394,13 @@ VARIANTS = {
     "RDB-fixLam": dict(controller=False),
     "RDB-FIFO": dict(order="FIFO"),
     "RDB-noSigma": dict(sigma_online=False),
+    "RDB-SG": dict(guard=True),
+    "RDB-SG-Cal": dict(guard=True, cal=True),
+    "RDB-Cal": dict(cal=True),
+    "MATCH": dict(),
 }
 
 
 def make(name):
-    return lambda: RDB(name=name, **VARIANTS[name])
+    cls = Match if name == "MATCH" else RDB
+    return lambda: cls(name=name, **VARIANTS[name])

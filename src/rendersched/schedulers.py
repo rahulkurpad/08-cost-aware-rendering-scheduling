@@ -11,6 +11,18 @@ def _startable(sim, job):
     return (not job.lic) or sim.seats_free > 0
 
 
+def _budget_pick(sim, now, job, idle, w):
+    """Under a hard budget, keep the rule's choice if it fits; otherwise degrade to the cheapest idle
+    worker that fits (possibly missing the deadline); if none fits, the job waits."""
+    if w is None or not sim.budget_on:
+        return w
+    lim = sim.limits(job, now)
+    if sim.affordable(job, sim.est_cost(job, w), lim):
+        return w
+    ok = [(c, x.idx, x) for x in idle for c in (sim.est_cost(job, x),) if sim.affordable(job, c, lim)]
+    return min(ok)[2] if ok else None
+
+
 def _fastest(idle, job):
     return min(idle, key=lambda w: (job.est_work * w.rel, w.idx))
 
@@ -102,7 +114,7 @@ class Combo:
                 break
             if not _startable(sim, job):
                 continue
-            w = self.pick(sim, now, job, idle, pos - started)
+            w = _budget_pick(sim, now, job, idle, self.pick(sim, now, job, idle, pos - started))
             if w is None:
                 continue
             idle.remove(w)
@@ -115,7 +127,7 @@ class Combo:
             for pos, job in enumerate(self._fair_order(sim, now)):
                 if not _startable(sim, job):
                     continue
-                w = self.pick(sim, now, job, idle, pos)
+                w = _budget_pick(sim, now, job, idle, self.pick(sim, now, job, idle, pos))
                 if w is None:
                     continue
                 idle.remove(w)
@@ -143,8 +155,8 @@ for _g in EXTRA_GRID:
 MAIN = ["FIFO", "SJF", "DEADLINE", "COST", "FAIR"]
 ALIAS_OF = {f"{o}-{r}": k for k, (o, r) in ALIASES.items()}
 
-from .rdb import VARIANTS as _RDB_VARIANTS, make as _rdb_make  # noqa: E402
+from .rdb import V1 as _RDB_V1, VARIANTS as _RDB_VARIANTS, make as _rdb_make  # noqa: E402
 
-RDB_NAMES = list(_RDB_VARIANTS)
-for _n in RDB_NAMES:
+RDB_NAMES = [n for n in _RDB_VARIANTS if n in _RDB_V1]
+for _n in _RDB_VARIANTS:
     SCHEDULERS[_n] = _rdb_make(_n)

@@ -12,7 +12,9 @@
 | License seats and which jobs need one | `src/rendersched/workload.py`, `config.py` | Synthetic |
 | Prices | `src/rendersched/config.py` | Synthetic, normalized (CPU = 1.0 per hour) |
 
-| Measured local renders | `results/real_renders/renders.csv`, Blender 4.2.9 LTS on one Apple M1 Pro laptop | Real measurements, 54 renders; see below |
+| Measured local renders | `results/real_renders/renders.csv`, Blender 4.2.9 LTS on one Apple M1 Pro laptop | Real measurements, 54 renders (calibration set); see below |
+| Validation renders, several workers on one host | `results/interference/renders.csv`, same laptop | Real measurements, 108 renders (validation set); see below |
+| Fixed overhead and CPU/GPU interference in the calibrated simulator | `results/calibration/calibration.json` | Fitted from the 54 calibration renders; applied to synthetic hosts by assumption |
 
 The simulator uses only benchmark timings and device-class labels. Separately, two public demo scenes were rendered locally to test the simulator's timing assumptions; no scene files, textures or rendered images are redistributed, only the timings.
 
@@ -24,6 +26,13 @@ The simulator uses only benchmark timings and device-class labels. Separately, t
 - Design: 2 scenes x 4 settings (CPU with 2, 4 and 8 threads; Metal GPU) x 2 sample counts (S and 4S) x 3 repeats, order shuffled with a fixed seed, after four discarded warm-up renders (the first Metal render compiles kernels); then 3 co-runs of a Metal and an 8-thread CPU render at once. 50% resolution (960 x 540), adaptive sampling and denoising off, fixed seed, compositing off.
 - `render_s` is the time of the render call inside Blender; `process_s` is the whole process including start-up and scene load.
 - The 2-, 4- and 8-thread settings are thread caps on one CPU, not different machines.
+- These 54 renders are the **calibration set**: `scripts/calibrate.py` fits the fixed overhead and the CPU/GPU interference factors from them only (`results/calibration/calibration.json`).
+
+## Validation renders (`results/interference/`)
+
+- Same pinned Blender 4.2.9 and scenes, re-downloaded on 2026-12-29 from `mirrors.ocf.berkeley.edu/blender/` (the `download.blender.org` host returned HTTP 403 to the command-line client); the three SHA-256 values matched the pins, and the app's signature was checked again with `codesign --verify --deep --strict` and `spctl -a` (notarized, Stichting Blender Foundation).
+- Same laptop, same 50% resolution and render settings. Several Blender workers on **one host** at once: 2 and 3 four-thread CPU workers, the Metal GPU with one or two CPU workers, and solo references in the same session; plus solo renders at a middle sample count. 66 shuffled units, 108 renders, 3 repeats, in 59.7 minutes after four warm-up renders.
+- The host was shared with other heavy work: the one-minute load average before a render ranged from 57 to 470 (median 329). Some of this repository's own simulation probes (3 to 8 processes) also ran during parts of the session. Solo repeats differ by up to 5.8 times. These renders validate (or fail to validate) the calibration; they were never used to fit anything.
 
 ## Source snapshot
 

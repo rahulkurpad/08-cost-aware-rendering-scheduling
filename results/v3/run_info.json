@@ -1,0 +1,63 @@
+{
+ "runs": 7600,
+ "seeds": [
+  20000,
+  20099
+ ],
+ "seconds": 9546.5,
+ "python": "3.13.13",
+ "numpy": "2.5.5",
+ "platform": "macOS-26.7.5-arm64-arm-64bit-Mach-O",
+ "cpus": 10,
+ "frozen_v3": {
+  "RDB-SG": {
+   "rdb_age_s": 57600.0,
+   "rdb_guard_s": Infinity,
+   "rdb_lambda0": 1.0
+  },
+  "EDF-COST": {
+   "cost_tau": 1.25,
+   "cost_theta": 0.25
+  },
+  "COST": {
+   "cost_tau": 1.0,
+   "cost_theta": 0.0
+  },
+  "MATCH": {
+   "rdb_lambda0": 0.5,
+   "rdb_kappa": 0.5,
+   "rdb_k_factor": 2.0
+  }
+ },
+ "rdb_frozen": {
+  "rdb_lambda0": 2.0,
+  "rdb_kappa": 0.2,
+  "rdb_k_factor": 1.0,
+  "rdb_budget_ratio": 0.9
+ },
+ "calibration": {
+  "overhead": {
+   "overhead_cpu_s": 3.8605555555555555,
+   "overhead_gpu_s": 7.940944444444446
+  },
+  "interference": {
+   "cohost": true,
+   "interf_cpu": 1.3269768395162944,
+   "interf_gpu": 1.060258840985904
+  },
+  "full": {
+   "overhead_cpu_s": 3.8605555555555555,
+   "overhead_gpu_s": 7.940944444444446,
+   "cohost": true,
+   "interf_cpu": 1.3269768395162944,
+   "interf_gpu": 1.060258840985904
+  },
+  "stress": {
+   "overhead_cpu_s": 38.605555555555554,
+   "overhead_gpu_s": 79.40944444444446,
+   "cohost": true,
+   "interf_cpu": 1.3269768395162944,
+   "interf_gpu": 1.060258840985904
+  }
+ }
+}

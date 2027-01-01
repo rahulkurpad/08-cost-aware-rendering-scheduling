@@ -1,0 +1,14 @@
+\begin{tabular}{p{0.52\columnwidth}p{0.18\columnwidth}l}
+\toprule
+Preregistered test & Estimate & Outcome \\
+\midrule
+H1 RDB-SG P99 wait $\le -20$\% vs RDB & +14.7\% & not met \\
+H1 RDB-SG max wait lower than RDB & -341 min & met \\
+H1 RDB-SG deadline loss $\le 1$ point & -0.3 pp & met \\
+H2 RDB-SG cheaper than EDF / cost-aware, tuned with higher deadline success & -5.9\%, +6.6 pp & met \\
+H2 RDB-SG cheaper than MATCH, tuned with higher deadline success & -11.7\%, +7.0 pp & met \\
+H3 cap held (overrun $\le 1$\%) in binding cells & 4 of 34 & not met \\
+H4a sign of RDB-SG $-$ EDF/cost-aware (tuned) cost unchanged by calibration & -5.9\% $\to$ -11.5\% & met \\
+H4b calibration-aware planning $\ge +0.5$ points & -0.29 pp & not met \\
+\bottomrule
+\end{tabular}

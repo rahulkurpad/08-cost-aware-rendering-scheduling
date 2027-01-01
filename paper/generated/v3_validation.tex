@@ -1,0 +1,28 @@
+\begin{tabular}{llllrrr}
+\toprule
+Test & Condition & Scene & Worker & Pred. & Meas. & Range \\
+\midrule
+mid & CPU4 at 32 of 64 samples & \texttt{bmw27} & CPU4 & 0.51 & 0.28 & 0.27--0.28 \\
+mid & CPU8 at 32 of 64 samples & \texttt{bmw27} & CPU8 & 0.55 & 0.69 & 0.51--0.90 \\
+mid & METAL at 32 of 64 samples & \texttt{bmw27} & METAL & 0.81 & 1.33 & 0.70--1.94 \\
+mid & CPU4 at 8 of 16 samples & \texttt{classroom} & CPU4 & 0.50 & 0.32 & 0.16--0.60 \\
+mid & CPU8 at 8 of 16 samples & \texttt{classroom} & CPU8 & 0.57 & 0.57 & 0.33--0.75 \\
+mid & METAL at 8 of 16 samples & \texttt{classroom} & METAL & 0.73 & 0.75 & 0.45--1.22 \\
+pair & METAL+CPU8 & \texttt{bmw27} & METAL & 1.06 & 1.35 & 0.86--2.01 \\
+pair & METAL+CPU8 & \texttt{bmw27} & CPU8 & 1.33 & 2.10 & 1.08--3.91 \\
+pair & METAL+CPU8 & \texttt{classroom} & METAL & 1.06 & 0.68 & 0.54--0.89 \\
+pair & METAL+CPU8 & \texttt{classroom} & CPU8 & 1.33 & 0.73 & 0.65--0.85 \\
+pair & METAL+CPU4 & \texttt{bmw27} & METAL & 1.06 & 0.88 & 0.73--0.99 \\
+pair & METAL+CPU4 & \texttt{bmw27} & CPU4 & 1.33 & 0.57 & 0.42--0.81 \\
+pair & METAL+CPU4 & \texttt{classroom} & METAL & 1.06 & 2.71 & 0.67--6.74 \\
+pair & METAL+CPU4 & \texttt{classroom} & CPU4 & 1.33 & 0.89 & 0.38--1.86 \\
+multi & METAL+2$\times$CPU4 & \texttt{bmw27} & METAL & 1.06 & 1.38 & 1.29--1.48 \\
+multi & METAL+2$\times$CPU4 & \texttt{bmw27} & CPU4 & 1.33 & 1.15 & 0.82--1.64 \\
+multi & METAL+2$\times$CPU4 & \texttt{classroom} & METAL & 1.06 & 0.76 & 0.71--0.79 \\
+multi & METAL+2$\times$CPU4 & \texttt{classroom} & CPU4 & 1.33 & 0.56 & 0.33--0.73 \\
+multi & 2$\times$CPU4 & \texttt{bmw27} & CPU4 & 1.00 & 0.66 & 0.48--0.77 \\
+multi & 2$\times$CPU4 & \texttt{classroom} & CPU4 & 1.00 & 1.15 & 0.64--1.88 \\
+multi & 3$\times$CPU4 & \texttt{bmw27} & CPU4 & 1.00 & 1.30 & 0.58--2.28 \\
+multi & 3$\times$CPU4 & \texttt{classroom} & CPU4 & 1.00 & 1.07 & 0.68--1.64 \\
+\bottomrule
+\end{tabular}
